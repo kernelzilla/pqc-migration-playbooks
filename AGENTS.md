@@ -38,10 +38,15 @@ Ubuntu, Debian, RHEL/EL, SLES/openSUSE, FreeBSD, and NetBSD.
    TLS 1.2-only peers, no PQ protocol path), fall back to
    ECDHE/ECDSA P-384 (`secp384r1`, `ecdh-sha2-nistp384`,
    `ecdsa-sha2-nistp384`), AES-256-GCM, SHA-384, RSA-3072 min — never
-   P-256/EdDSA-only. New classical host/user keys are generated as
-   ECDSA NIST P-384, matching upstream OpenSSH's new `ssh-keygen`
-   default (commit `5b63da24d393ec5f08ec4371e09b692fc86587a8`,
-   Dec 3, 2026:
+   P-256 or smaller. **Standalone Ed25519/EdDSA is hard-deprecated
+   entirely**: no new issuance; existing Ed25519 host/user keys are
+   flagged for rotation to `ecdsa-sha2-nistp384` (never silently
+   deleted — host-key rotation changes host identity). Sole exception:
+   the composite `ssh-mldsa44-ed25519`, which embeds Ed25519 by spec.
+   `X25519` ECDH is unaffected — it stays in KEX/group fallback lists.
+   New classical host/user keys are generated as ECDSA NIST P-384,
+   matching upstream OpenSSH's new `ssh-keygen` default (commit
+   `5b63da24d393ec5f08ec4371e09b692fc86587a8`, Dec 3, 2026:
    https://github.com/openssh/openssh-portable/commit/5b63da24d393ec5f08ec4371e09b692fc86587a8).
 
 ## Conventions

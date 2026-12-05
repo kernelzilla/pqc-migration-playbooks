@@ -69,8 +69,11 @@ and CISA guidance, including:
 - **384-bit classical floor.** Where RFC 10024 hybrid crypto cannot be
    used at all, the fallback is CNSA 1.0 — ECDHE/ECDSA P-384, AES-256-GCM,
    SHA-384, RSA-3072 minimum — never P-256/EdDSA-only. New classical
-   host/user keys default to ECDSA NIST P-384, matching upstream
-   OpenSSH's new `ssh-keygen` default
+   host/user keys default to ECDSA NIST P-384, and **standalone
+   Ed25519/EdDSA is hard-deprecated entirely** — existing keys are flagged
+   for rotation (sole exception: the composite `ssh-mldsa44-ed25519`;
+   `X25519` ECDH is unaffected). This mirrors upstream OpenSSH's new
+   `ssh-keygen` default
    ([commit 5b63da24](https://github.com/openssh/openssh-portable/commit/5b63da24d393ec5f08ec4371e09b692fc86587a8),
    Dec 3, 2026).
 - **Verify everything.** Molecule/integration tests assert negotiated

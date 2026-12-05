@@ -34,7 +34,8 @@ facts for this role:
   base** (ML-KEM/ML-DSA/SLH-DSA in the default provider) and **OpenSSH
   10.3/10.6 in base** — `mlkem768x25519-sha256` default KEX, and on 10.6
   `ssh-mldsa44-ed25519` composite host-key signatures enabled by default
-  (additive — keep Ed25519 keys as fallback). TLS+SSH PQC is **default-on**;
+  (additive — classical signature fallback is `ecdsa-sha2-nistp384`;
+  standalone Ed25519 deprecated). TLS+SSH PQC is **default-on**;
   the job is verify/enforce + optional explicit `Groups` pinning in
   `/etc/openssl/openssl.cnf` (NetBSD's base openssl.cnf lives under
   `/etc/openssl/`, not `/etc/ssl/`).
@@ -159,8 +160,9 @@ dispatch block, but `site.yml` remains the authoritative entry point.
       policy framework exists; make it clearly marked, templated, and
       backed up.
    d. On base OpenSSH 10.6 hosts, note (report field only, no action)
-      that `ssh-mldsa44-ed25519` host-key sigs are default-on and Ed25519
-      keys must be retained as fallback.
+      that `ssh-mldsa44-ed25519` host-key sigs are default-on and that
+      `ecdsa-sha2-nistp384` is the retained classical signature
+      fallback — standalone Ed25519 keys are flagged for rotation.
 4. **NetBSD 10.x SSH path — the operator's choice.**
    a. Default (`pqc_netbsd_pkgsrc_sshd: false`): keep base sshd; pin
       `KexAlgorithms sntrup761x25519-sha512,...` explicitly first (it is

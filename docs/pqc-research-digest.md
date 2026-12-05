@@ -21,7 +21,7 @@ unless a newer primary source supersedes them. Key sources are listed inline.
 | ML-DSA in X.509 | RFC 9881 (Oct 2025). SLH-DSA in X.509: RFC 9909 (Dec 2025). |
 | Composite/hybrid certs (draft-ietf-lamps-pq-composite-sigs-19) | IESG-approved Apr 22, 2026; in RFC Editor queue — NOT an RFC yet; OIDs/encodings may still shift. |
 | IKEv2 multiple key exchanges | RFC 9370 (IKE_INTERMEDIATE via RFC 9242 transport, IKE_FOLLOWUP_KE). RFC 8784 = PPK mixing (simpler interim). draft-ietf-ipsecme-ikev2-mlkem in RFC Editor queue (KE IDs 35/36/37). |
-| OpenSSH composite sig | `ssh-mldsa44-ed25519` per draft-miller-sshm-composite-sigs; enabled by default in OpenSSH 10.6 (additive — keep Ed25519 fallback). Pure `ssh-mldsa-44/65/87` draft under SSHM WG adoption. |
+| OpenSSH composite sig | `ssh-mldsa44-ed25519` per draft-miller-sshm-composite-sigs; enabled by default in OpenSSH 10.6 (additive — classical signature fallback is ECDSA-P384; standalone Ed25519 deprecated per §7.8). Pure `ssh-mldsa-44/65/87` draft under SSHM WG adoption. |
 
 ## 2. NSA / CNSA 2.0 (current)
 
@@ -171,8 +171,11 @@ Per-OS packaging notes:
    penalty ≈ 6.8 ms (~9%), mostly packet size; tail latency amplifies with
    loss.
 5. **SSH KEX solved, signatures frontier**: only `ssh-mldsa44-ed25519`
-   composite host-key sig in OpenSSH 10.6; keep Ed25519 keys as fallback;
-   PuTTY/git forges don't implement it.
+   composite host-key sig in OpenSSH 10.6 (the sole sanctioned EdDSA
+   use — composite, so its security doesn't rest on Ed25519 alone);
+   standalone Ed25519 keys are DEPRECATED — classical signature
+   fallback is `ecdsa-sha2-nistp384`; PuTTY/git forges don't implement
+   composite sigs.
 6. **Hybrid vs pure**: default hybrid; pure-ML-KEM/ML-DSA-87 profiles for
    CNSA 2.0/NSS targets; no authority has a deadline to STOP hybrid.
 7. **FIPS**: hybrid ML-KEM works in FIPS mode on RHEL 10.1+/SLE 16
@@ -182,8 +185,14 @@ Per-OS packaging notes:
    peers, protocols with no PQ path), the sanctioned classical floor is
    CNSA 1.0: ECDHE/ECDSA P-384 (secp384r1 / ecdh-sha2-nistp384 /
    ecdsa-sha2-nistp384), AES-256-GCM, SHA-384, RSA-3072 minimum —
-   NOT P-256, Ed25519/EdDSA, or smaller. Upstream OpenSSH reinforced
-   this direction on Dec 3, 2026 by switching `ssh-keygen`'s default
+   NOT P-256 or smaller. **Project policy: standalone Ed25519/EdDSA is
+   hard-deprecated entirely** — no new issuance, and existing Ed25519
+   host/user keys are flagged for rotation to `ecdsa-sha2-nistp384`.
+   Sole exception: the composite `ssh-mldsa44-ed25519` (Ed25519 is
+   embedded by spec and its security doesn't rest on it alone).
+   `X25519` (ECDH) is UNAFFECTED — still required in KEX/group
+   fallback lists for interop. Upstream OpenSSH reinforced this
+   direction on Dec 3, 2026 by switching `ssh-keygen`'s default
    generated key type to ECDSA NIST P-384
    (https://github.com/openssh/openssh-portable/commit/5b63da24d393ec5f08ec4371e09b692fc86587a8).
    NSA's advisory explicitly flags EdDSA and curves other than P-384/P-521

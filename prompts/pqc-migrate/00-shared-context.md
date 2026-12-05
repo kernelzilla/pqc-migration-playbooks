@@ -78,8 +78,9 @@ by `ansible_distribution` (`FreeBSD`, `NetBSD`).
   HelloRetryRequest.
 - SSH KEX: `mlkem768x25519-sha256` (OpenSSH 9.9+, **default since 10.0**);
   `sntrup761x25519-sha512` (9.0+). Composite host-key signature
-  `ssh-mldsa44-ed25519` enabled by default in OpenSSH 10.6 — additive; **keep
-  Ed25519 host keys as fallback**.
+  `ssh-mldsa44-ed25519` enabled by default in OpenSSH 10.6 — additive; the
+  classical signature fallback is **ECDSA-P384** (standalone Ed25519 is
+  deprecated — operational truth 9).
 - IKEv2: RFC 9370 multiple key exchanges (ML-KEM rides IKE_INTERMEDIATE /
   IKE_FOLLOWUP_KE after a small classical first KE — IKE_SA_INIT cannot
   fragment); RFC 8784 PPK mixing is the simpler interim. strongSwan syntax:
@@ -134,8 +135,11 @@ by `ansible_distribution` (`FreeBSD`, `NetBSD`).
    monitor rollout.
 4. IKE_SA_INIT can't fragment before auth → ML-KEM (esp. -1024) goes in
    IKE_INTERMEDIATE via `ke1_`/`addke1=` slots.
-5. SSH signatures are the frontier: keep Ed25519 host keys; PuTTY/git forges
-   don't implement composite sigs yet.
+5. SSH signatures are the frontier: `ssh-mldsa44-ed25519` composite is the
+   only deployable PQ SSH signature (sole sanctioned EdDSA use); the
+   classical signature fallback is `ecdsa-sha2-nistp384` — standalone
+   Ed25519 host/user keys are deprecated and flagged for rotation;
+   PuTTY/git forges don't implement composite sigs yet.
 6. Hybrid is the correct default; no authority has a deadline to stop hybrid;
    pure profiles serve CNSA 2.0 / high-assurance targets.
 7. FIPS: hybrid ML-KEM works in FIPS mode on RHEL 10.1+/SLE 16
@@ -146,8 +150,12 @@ by `ansible_distribution` (`FreeBSD`, `NetBSD`).
 9. **Classical fallback floor is 384-bit NIST (CNSA 1.0).** Where RFC 10024
    hybrid groups cannot be used at all, fall back to ECDHE/ECDSA P-384
    (`secp384r1`, `ecdh-sha2-nistp384`, `ecdsa-sha2-nistp384`), AES-256-GCM,
-   SHA-384, or RSA-3072 minimum — never P-256, Ed25519/EdDSA, or smaller
-   (NSA explicitly flags EdDSA and non-P-384/P-521 curves as replace).
+   SHA-384, or RSA-3072 minimum — never P-256 or smaller. **Standalone
+   Ed25519/EdDSA is hard-deprecated entirely** (no new issuance; existing
+   keys flagged for rotation to `ecdsa-sha2-nistp384`; sole exception is
+   the composite `ssh-mldsa44-ed25519`; `X25519` ECDH is unaffected and
+   stays in KEX fallback lists). NSA explicitly flags EdDSA and
+   non-P-384/P-521 curves as replace.
    Upstream OpenSSH switched `ssh-keygen`'s default generated key type to
    ECDSA NIST P-384 on Dec 3, 2026 — reference:
    https://github.com/openssh/openssh-portable/commit/5b63da24d393ec5f08ec4371e09b692fc86587a8
@@ -190,12 +198,16 @@ every prompt in this set (they restate and extend `AGENTS.md`):
 8. **No secrets in the repo.** Vault-encrypt or prompt for private material;
    never commit keys/certs.
 9. **Keep classical fallbacks where interop demands** — X25519 remains in TLS
-   group lists (ClientHello fragmentation safety), Ed25519 SSH host keys
-   remain deployed — unless a pure profile is explicitly selected. Where a
-   surface cannot reach RFC 10024 hybrid crypto at all, the classical
-   fallback floor is **384-bit minimum** per CNSA 1.0: P-384 groups/curves
-   (`secp384r1`, `ecdh-sha2-nistp384`), ECDSA-P384 or RSA-3072 signatures,
-   AES-256-GCM, SHA-384. New classical host/user keys are generated as
+   group lists (ClientHello fragmentation safety) — unless a pure profile is
+   explicitly selected. Where a surface cannot reach RFC 10024 hybrid crypto
+   at all, the classical fallback floor is **384-bit minimum** per CNSA 1.0:
+   P-384 groups/curves (`secp384r1`, `ecdh-sha2-nistp384`), ECDSA-P384 or
+   RSA-3072 signatures, AES-256-GCM, SHA-384. **Standalone Ed25519/EdDSA is
+   hard-deprecated entirely**: no new issuance, existing Ed25519 host/user
+   keys are flagged for rotation to `ecdsa-sha2-nistp384`, and Ed25519 must
+   not be the only classical signature fallback anywhere (sole exception:
+   composite `ssh-mldsa44-ed25519`, which embeds Ed25519 by spec; `X25519`
+   ECDH is unaffected). New classical host/user keys are generated as
    **ECDSA NIST P-384** (upstream `ssh-keygen` default since Dec 3, 2026:
    https://github.com/openssh/openssh-portable/commit/5b63da24d393ec5f08ec4371e09b692fc86587a8).
 10. **Naming and layout conventions.**

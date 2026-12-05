@@ -51,8 +51,9 @@ Verified facts (digest §6, Dec 2026):
   not reconfigure.
 - OpenSSH: 9.0 has sntrup761 default; 10.0 makes mlkem768x25519 the
   default; 10.1+ `WarnWeakCrypto` warns on non-PQ KEX; 10.6 enables the
-  `ssh-mldsa44-ed25519` composite host signature by default — keep
-  Ed25519 host keys as fallback (digest §5/§7.5).
+  `ssh-mldsa44-ed25519` composite host signature by default — classical
+  signature fallback is `ecdsa-sha2-nistp384`; standalone Ed25519 is
+  deprecated (digest §5/§7.5/§7.8).
 - Pinned classical curve lists silently kill PQC (digest §7.1):
   nginx `ssl_ecdh_curve`, Apache `SSLOpenSSLConfCmd Curves`, Python
   `set_ecdh_curve()`, Postfix `tls_eecdh_auto_curves`, copied
@@ -173,8 +174,9 @@ Verified facts (digest §6, Dec 2026):
 8. **Newer-OpenSSH notes.** On OpenSSH ≥10.1 (Ubuntu 26.04, Debian 14)
    surface `WarnWeakCrypto` non-PQ KEX warnings in the report. On
    OpenSSH 10.6 (Debian 14) note the default `ssh-mldsa44-ed25519`
-   composite host signature and assert Ed25519 host keys still exist as
-   fallback (digest §7.5).
+   composite host signature and assert `ecdsa-sha2-nistp384` host keys
+   exist as the classical signature fallback, flagging standalone
+   Ed25519 keys for rotation (digest §7.5/§7.8).
 
 9. **openssl.cnf safety.** All edits via `blockinfile`/template with a
    role marker and `backup: true` into `pqc_backup_dir`; after editing,

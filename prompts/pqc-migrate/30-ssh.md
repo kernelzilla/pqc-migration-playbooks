@@ -28,8 +28,9 @@ facts for this task:
   preferred default 9.0; `mlkem768x25519-sha256` added 9.9; **default KEX in
   10.0**; 10.1 adds `WarnWeakCrypto` warnings when a non-PQ KEX negotiates;
   10.6 enables composite host-key signature `ssh-mldsa44-ed25519` by
-  default (additive — Ed25519 fallback retained; PuTTY/git forges don't
-  implement it). OpenSSH's ML-KEM is self-contained — no OpenSSL dependency.
+  default (additive — classical signature fallback is ECDSA-P384;
+  standalone Ed25519 is deprecated; PuTTY/git forges don't implement
+  composite). OpenSSH's ML-KEM is self-contained — no OpenSSL dependency.
 - **Feature-detect, don't just version-parse**: RHEL 9.8's OpenSSH 8.7p1
   carries an mlkem backport (RHBA-2026:18629), and SLES 15 SP7's 9.6p1
   gains `mlkem768x25519` via a crypto-policies update (SUSE-RU-2026:4110-1).
@@ -69,9 +70,14 @@ facts for this task:
   deployable yet), use **ECDSA NIST P-384** (`ssh-keygen -t ecdsa -b 384`)
   matching upstream's new `ssh-keygen` default — commit
   5b63da24d393ec5f08ec4371e09b692fc86587a8 (Dec 3, 2026) switched the
-  default generated key type to ECDSA NIST P-384. Existing Ed25519 keys
-  remain valid fallbacks but are below the floor for *new* issuance; flag
-  RSA <3072 / nistp256 host keys in findings.
+  default generated key type to ECDSA NIST P-384. **Standalone Ed25519
+  is deprecated entirely**: existing Ed25519 host/user keys are flagged
+  for rotation to `ecdsa-sha2-nistp384` (never deleted — only flagged;
+  replacing a host key changes host identity and needs an out-of-band
+  trust update); Ed25519 must not remain the only classical signature
+  fallback. Sole exception: composite `ssh-mldsa44-ed25519`. `X25519`
+  ECDH is unaffected. Also flag RSA <3072 / nistp256 host keys in
+  findings.
 - **Never strand the operator** (AGENTS.md rule 1): stage in
   `/etc/ssh/sshd_config.d/` drop-ins; `sshd -t` (and `sshd -T` with
   connection spec where supported) validation gate; keep the current
@@ -191,12 +197,17 @@ Numbered, testable — the builder must satisfy each:
 10. **Composite signatures (opt-in).** `pqc_ssh_composite_sigs: false` by
     default; when `true` AND OpenSSH ≥10.6, ensure
     `ssh-mldsa44-ed25519` appears in `HostKeyAlgorithms`/`PubkeyAcceptedAlgorithms`
-    lists additively — Ed25519/RSA fallbacks retained (most clients incl.
-    PuTTY/git forges don't implement it); on <10.6 warn+skip. No pure
-    `ssh-mldsa-44` pinning — draft status only.
+    lists additively — `ecdsa-sha2-nistp384`/RSA ≥3072 fallbacks retained
+    (most clients incl. PuTTY/git forges don't implement composite); on
+    <10.6 warn+skip. No pure `ssh-mldsa-44` pinning — draft status only.
+    The composite is the sole sanctioned EdDSA-containing algorithm.
 11. **HostKeyAlgorithms audit.** Same stale-pin logic as KexAlgorithms —
-    a pinned list missing ed25519 (e.g. rsa-only hardening remnants) must
-    be flagged; never remove the host's existing host key files.
+    a pinned list missing the P-384/PQ signature algorithms (e.g.
+    rsa-only or ed25519-only hardening remnants) must be flagged; never
+    remove the host's existing host key files, but flag standalone
+    Ed25519 host keys for rotation to `ecdsa-sha2-nistp384` and ensure an
+    `ecdsa-sha2-nistp384` host key exists alongside (`ssh-keygen -t
+    ecdsa -b 384`, per upstream commit 5b63da24's new default).
 12. **Idempotency & check mode.** Detection tasks `changed_when: false`;
     template renders stable; `--check` reports what WOULD change including
     the exact KexAlgorithms line; no restarts in check mode.
@@ -227,7 +238,8 @@ Numbered, testable — the builder must satisfy each:
 - Validation-failure injection (template forced invalid in a test) triggers
   backup restore and fails only that host.
 - `pqc_ssh_composite_sigs: true` on <10.6 warns and skips; on ≥10.6 it adds
-  `ssh-mldsa44-ed25519` additively and Ed25519 still negotiates.
+  `ssh-mldsa44-ed25519` additively and `ecdsa-sha2-nistp384` still
+  negotiates as the classical signature fallback.
 - Rollback path executes cleanly via documented invocation.
 
 ## Out of scope
