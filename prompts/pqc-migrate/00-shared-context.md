@@ -143,6 +143,14 @@ by `ansible_distribution` (`FreeBSD`, `NetBSD`).
 8. Disk encryption (LUKS/GELI/ZFS) is symmetric-only → no migration needed;
    Kerberos' symmetric core is safe but PKINIT and TLS directory channels are
    exposed; no DNSSEC validator supports PQ yet.
+9. **Classical fallback floor is 384-bit NIST (CNSA 1.0).** Where RFC 10024
+   hybrid groups cannot be used at all, fall back to ECDHE/ECDSA P-384
+   (`secp384r1`, `ecdh-sha2-nistp384`, `ecdsa-sha2-nistp384`), AES-256-GCM,
+   SHA-384, or RSA-3072 minimum — never P-256, Ed25519/EdDSA, or smaller
+   (NSA explicitly flags EdDSA and non-P-384/P-521 curves as replace).
+   Upstream OpenSSH switched `ssh-keygen`'s default generated key type to
+   ECDSA NIST P-384 on Dec 3, 2026 — reference:
+   https://github.com/openssh/openssh-portable/commit/5b63da24d393ec5f08ec4371e09b692fc86587a8
 
 ## Deliverables
 
@@ -183,7 +191,13 @@ every prompt in this set (they restate and extend `AGENTS.md`):
    never commit keys/certs.
 9. **Keep classical fallbacks where interop demands** — X25519 remains in TLS
    group lists (ClientHello fragmentation safety), Ed25519 SSH host keys
-   remain deployed — unless a pure profile is explicitly selected.
+   remain deployed — unless a pure profile is explicitly selected. Where a
+   surface cannot reach RFC 10024 hybrid crypto at all, the classical
+   fallback floor is **384-bit minimum** per CNSA 1.0: P-384 groups/curves
+   (`secp384r1`, `ecdh-sha2-nistp384`), ECDSA-P384 or RSA-3072 signatures,
+   AES-256-GCM, SHA-384. New classical host/user keys are generated as
+   **ECDSA NIST P-384** (upstream `ssh-keygen` default since Dec 3, 2026:
+   https://github.com/openssh/openssh-portable/commit/5b63da24d393ec5f08ec4371e09b692fc86587a8).
 10. **Naming and layout conventions.**
     - All variables are prefixed `pqc_`.
     - Standard tags: `inventory`, `tls`, `ssh`, `vpn`, `pki`, `policy`,

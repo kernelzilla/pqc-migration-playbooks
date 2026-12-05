@@ -36,11 +36,15 @@ Key facts you must get right:
   8547 deprecates all quantum-vulnerable public-key algorithms after
   2030 and disallows them after 2035. Every exception record must carry
   a path forward against those dates.
-- **NSA step 2 fallback**: where TLS 1.3 is impossible, **TLS 1.2 +
-  CNSA 1.0 is the sanctioned exception floor**: ECDHE-P384,
-  AES-256-GCM, SHA-384. TLS 1.2 listeners meeting that floor are logged
-  as *conditional exceptions*; TLS 1.2 below the floor is a *violation*
-  finding.
+- **NSA step 2 fallback**: where TLS 1.3 / RFC 10024 is impossible,
+  **CNSA 1.0 is the sanctioned exception floor**: ECDHE-P384,
+  ECDSA-P384 or RSA-3072 signatures, AES-256-GCM, SHA-384 — i.e.
+  384-bit NIST minimum everywhere, never P-256/EdDSA-only. TLS 1.2
+  listeners meeting that floor are logged as *conditional exceptions*;
+  TLS 1.2 below the floor is a *violation* finding. Same floor applies
+  to SSH (`ecdh-sha2-nistp384` KEX, `ecdsa-sha2-nistp384` keys —
+  upstream `ssh-keygen` now defaults to ECDSA NIST P-384:
+  https://github.com/openssh/openssh-portable/commit/5b63da24d393ec5f08ec4371e09b692fc86587a8).
 - **Detection tooling**: `testssl.sh` ≥3.2 detects PQ KEMs and ML-DSA,
   and ≥3.2.3 flags missing KEMs — JSON output (`--jsonfile`) is the
   machine-readable feed. `nmap ssh2-enum-algos` sweeps SSH KEX lists to

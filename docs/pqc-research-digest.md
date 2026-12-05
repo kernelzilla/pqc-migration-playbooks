@@ -94,7 +94,7 @@ automated crypto discovery (GAO: only 1/24 agencies have complete inventory).
 | Component | Threshold | Notes |
 |---|---|---|
 | OpenSSL | ≥3.5 (Apr 8, 2025) | ML-KEM/ML-DSA/SLH-DSA in default provider; default TLS 1.3 group list prefers `X25519MLKEM768`; client sends X25519MLKEM768+X25519 shares by default. Tuple syntax in group lists: `*` multi-share, `/` prefer-via-HRR. `openssl list -tls-groups -tls1_3`, `-kem-algorithms`. Native ML-DSA certs (`openssl req -newkey mldsa65`); no composite cert support. |
-| OpenSSH | 9.0 sntrup761 default; 9.9 adds mlkem768x25519; **10.0 mlkem768x25519 default**; 10.1 WarnWeakCrypto warning on non-PQ KEX; 10.6 enables `ssh-mldsa44-ed25519` by default | ML-KEM code is self-contained (no OpenSSL dep). |
+| OpenSSH | 9.0 sntrup761 default; 9.9 adds mlkem768x25519; **10.0 mlkem768x25519 default**; 10.1 WarnWeakCrypto warning on non-PQ KEX; 10.6 enables `ssh-mldsa44-ed25519` by default | ML-KEM code is self-contained (no OpenSSL dep). Upstream commit `5b63da24d393ec5f08ec4371e09b692fc86587a8` (Dec 3, 2026, OpenBSD-Commit-ID `c5bfb4c2067444ca95dd72cc4fd8ddd6e12a15c4`) switches `ssh-keygen`'s default generated key type to **ECDSA NIST P-384**. |
 | GnuTLS | ≥3.8.9/3.8.10 | ML-KEM hybrids ONLY if built `--with-liboqs` (≤3.8.9) or `--with-leancrypto` (3.8.9+, required ≥3.8.10). ML-DSA in TLS ≥3.8.10. |
 | strongSwan | ≥6.0.0 | RFC 9370 multi-KE (`ke1_mlkem768`, `x25519-ke1_mlkem768`); ML-KEM via `ml` plugin/Botan≥3.6/wolfSSL≥5.7.4/AWS-LC≥1.37; ≥6.0.2 adds OpenSSL 3.5 backend. |
 | libreswan | 5.4 (Aug 13, 2026) | ML-KEM-768/1024 in IKE_SA_INIT/INTERMEDIATE (RFC 9370); needs NSS ≥3.118.1. `ike=aes_gcm256-sha2_512;dh19;addke1=ml_kem_768` hybrid, `kem=ml_kem_768` pure. PPK (RFC 8784) since 3.28. |
@@ -177,7 +177,18 @@ Per-OS packaging notes:
    CNSA 2.0/NSS targets; no authority has a deadline to STOP hybrid.
 7. **FIPS**: hybrid ML-KEM works in FIPS mode on RHEL 10.1+/SLE 16
    (Secp256r1MLKEM768); pure PQC primitives not yet FIPS-140-3 validated.
-8. **DNSSEC/PKI**: PQ sigs exceed UDP budget (TCP fallback mandatory);
+8. **Classical fallback floor = 384-bit NIST curves.** Where RFC 10024
+   hybrid groups cannot be used at all (old libraries, TLS 1.2-only
+   peers, protocols with no PQ path), the sanctioned classical floor is
+   CNSA 1.0: ECDHE/ECDSA P-384 (secp384r1 / ecdh-sha2-nistp384 /
+   ecdsa-sha2-nistp384), AES-256-GCM, SHA-384, RSA-3072 minimum —
+   NOT P-256, Ed25519/EdDSA, or smaller. Upstream OpenSSH reinforced
+   this direction on Dec 3, 2026 by switching `ssh-keygen`'s default
+   generated key type to ECDSA NIST P-384
+   (https://github.com/openssh/openssh-portable/commit/5b63da24d393ec5f08ec4371e09b692fc86587a8).
+   NSA's advisory explicitly flags EdDSA and curves other than P-384/P-521
+   as algorithms to replace.
+9. **DNSSEC/PKI**: PQ sigs exceed UDP budget (TCP fallback mandatory);
    composite-cert OIDs may still shift until RFC publication — deploy
    composite certs in private/test PKI only.
 

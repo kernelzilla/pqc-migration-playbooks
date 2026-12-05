@@ -62,6 +62,13 @@ anything and treat it as the fact baseline. Key facts for this task:
   deprecated DH groups (ffdhe2048 etc. where practical). TLS 1.2 is allowed
   only as a documented exception variable (`pqc_tls_allow_tls12`), per the
   NSA "TLS 1.2 + CNSA 1.0 recorded as an exception" clause.
+- **Classical fallback floor is 384-bit minimum** (digest §7.8): where
+  RFC 10024 groups cannot be used at all — TLS 1.2 exception paths,
+  pre-3.5 libraries without oqsprovider — require ECDHE-P384
+  (`secp384r1`), ECDSA-P384 or RSA-3072 signatures, AES-256-GCM, SHA-384.
+  Never leave P-256/EdDSA-only or smaller fallbacks; OpenSSH upstream
+  moved `ssh-keygen` to ECDSA NIST P-384 defaults for the same reason
+  (commit 5b63da24d393ec5f08ec4371e09b692fc86587a8, Dec 3, 2026).
 - **RHEL/EL and SLES use crypto-policies**, not hand-edited openssl.cnf:
   `update-crypto-policies --set DEFAULT:PQ` on RHEL 9.7+/9.8; RHEL 10.1+ has
   PQC on in ALL policies (`DEFAULT:NO-PQ` disables, `TEST-PQ` = pure ML-KEM);

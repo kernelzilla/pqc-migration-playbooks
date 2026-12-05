@@ -33,6 +33,16 @@ Ubuntu, Debian, RHEL/EL, SLES/openSUSE, FreeBSD, and NetBSD.
    `pqc_experimental: true`.
 8. **No secrets in the repo.** Vault-encrypt or prompt for private
    material; never commit keys/certs.
+9. **Classical fallback floor = 384-bit NIST (CNSA 1.0).** Where RFC
+   10024 hybrid groups cannot be used at all (pre-OpenSSL-3.5 libs,
+   TLS 1.2-only peers, no PQ protocol path), fall back to
+   ECDHE/ECDSA P-384 (`secp384r1`, `ecdh-sha2-nistp384`,
+   `ecdsa-sha2-nistp384`), AES-256-GCM, SHA-384, RSA-3072 min — never
+   P-256/EdDSA-only. New classical host/user keys are generated as
+   ECDSA NIST P-384, matching upstream OpenSSH's new `ssh-keygen`
+   default (commit `5b63da24d393ec5f08ec4371e09b692fc86587a8`,
+   Dec 3, 2026:
+   https://github.com/openssh/openssh-portable/commit/5b63da24d393ec5f08ec4371e09b692fc86587a8).
 
 ## Conventions
 

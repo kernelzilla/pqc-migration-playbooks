@@ -62,6 +62,16 @@ facts for this task:
   - Below the floor (<8.5, no sntrup761): document upgrade path
     (backports/pkgsrc/pkg per above) or skip-with-warning; never attempt an
     in-place sshd replacement blind on a remote session.
+- **Classical key/KEX floor is 384-bit NIST** (digest §7.8): where no PQ
+  KEX is possible at all, the fallback floor is `ecdh-sha2-nistp384` —
+  not `ecdh-sha2-nistp256` or `curve25519-sha256`-only. Likewise, when
+  generating NEW classical host or user keys (PQC signatures aren't
+  deployable yet), use **ECDSA NIST P-384** (`ssh-keygen -t ecdsa -b 384`)
+  matching upstream's new `ssh-keygen` default — commit
+  5b63da24d393ec5f08ec4371e09b692fc86587a8 (Dec 3, 2026) switched the
+  default generated key type to ECDSA NIST P-384. Existing Ed25519 keys
+  remain valid fallbacks but are below the floor for *new* issuance; flag
+  RSA <3072 / nistp256 host keys in findings.
 - **Never strand the operator** (AGENTS.md rule 1): stage in
   `/etc/ssh/sshd_config.d/` drop-ins; `sshd -t` (and `sshd -T` with
   connection spec where supported) validation gate; keep the current
