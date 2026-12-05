@@ -208,14 +208,25 @@ Numbered, testable — the builder must satisfy each:
     Ed25519 host keys for rotation to `ecdsa-sha2-nistp384` and ensure an
     `ecdsa-sha2-nistp384` host key exists alongside (`ssh-keygen -t
     ecdsa -b 384`, per upstream commit 5b63da24's new default).
-12. **Idempotency & check mode.** Detection tasks `changed_when: false`;
+12. **Opt-in Ed25519 algorithm stripping.** `pqc_ssh_strip_ed25519:
+    false` by default; when `true`, remove `ssh-ed25519` and
+    `sk-ssh-ed25519@openssh.com` from every generated
+    `HostKeyAlgorithms`/`PubkeyAcceptedAlgorithms` list — but ONLY after
+    asserting `ecdsa-sha2-nistp384` (or `ssh-mldsa44-ed25519` when
+    composite is enabled) remains in the list. Never strip the last
+    classical algorithm a relying client needs: warn loudly that
+    Ed25519-only clients will fail auth, apply `serial: 1` with the
+    same fresh-connection gate as KEX changes, and note that stripping
+    affects *algorithm negotiation only* — `authorized_keys` files and
+    host key files are never modified or deleted.
+13. **Idempotency & check mode.** Detection tasks `changed_when: false`;
     template renders stable; `--check` reports what WOULD change including
     the exact KexAlgorithms line; no restarts in check mode.
-13. **nmap optional check.** When `pqc_ssh_nmap_verify: true` and nmap is
+14. **nmap optional check.** When `pqc_ssh_nmap_verify: true` and nmap is
     installed on the control node, run `nmap --script ssh2-enum-algos -p
     <port> <host>` post-change and assert a PQ KEX appears in output;
     degrade to skip when nmap absent.
-14. **Toggles, dry-run, and result registration.** The role is a no-op when
+15. **Toggles, dry-run, and result registration.** The role is a no-op when
     `pqc_enabled: false` or `pqc_ssh_enabled: false` (canonical gates per
     shared-context rule 11); honors `pqc_dry_run` (detect/report only —
     audits and diffs produced, zero changes applied); and registers
@@ -240,6 +251,9 @@ Numbered, testable — the builder must satisfy each:
 - `pqc_ssh_composite_sigs: true` on <10.6 warns and skips; on ≥10.6 it adds
   `ssh-mldsa44-ed25519` additively and `ecdsa-sha2-nistp384` still
   negotiates as the classical signature fallback.
+- `pqc_ssh_strip_ed25519: true` produces lists without `ssh-ed25519`/
+  `sk-ssh-ed25519@openssh.com` while keeping `ecdsa-sha2-nistp384`; with
+  default `false` the algorithm lists are unchanged (only findings).
 - Rollback path executes cleanly via documented invocation.
 
 ## Out of scope

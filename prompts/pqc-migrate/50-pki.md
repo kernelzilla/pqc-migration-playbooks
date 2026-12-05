@@ -46,13 +46,25 @@ Key facts you must get right:
   IESG-approved Apr 2026, in RFC Editor queue, **NOT an RFC** — OIDs and
   encodings may still shift. Gate everything composite behind
   `pqc_pki_composite: true` (default false) + `pqc_experimental: true`,
-  require **oqsprovider ≥ 0.12** on OpenSSL ≥ 3.0 (key types
-  `p256_mldsa44`, `rsa3072_mldsa44`), and mark all composite output
-  clearly experimental in filenames, CN/SAN labels, and docs.
+  require **oqsprovider ≥ 0.12** on OpenSSL ≥ 3.0 (floor-compliant
+  composite key types `rsa3072_mldsa44`, `p384_mldsa65`,
+  `p521_mldsa87` — see the deprecation bullet below), and mark all
+  composite output clearly experimental in filenames, CN/SAN labels,
+  and docs.
 - **Reissuance pipeline (step 4)**: inventory existing certs → reissue
   as ML-DSA (or opt-in composite) → distribute/rotate trust anchors.
   Trust-anchor rotation must be additive-then-removal (deploy new anchor
   alongside old, verify, retire old) — never a flag day.
+- **Ed25519/EdDSA certs are hard-deprecated** (digest §7.8, repo policy):
+  no new standalone-EdDSA issuance anywhere in the pipeline; discovered
+  Ed25519/EdDSA certificates — and any classical signature below the
+  floor (RSA <3072, ECDSA <P-384) — are flagged `deprecated_signature`
+  in findings and prioritized for reissuance (ML-DSA default;
+  `secp384r1` interim when relying parties can't consume PQ). Composite
+  algs must also meet the floor in their **classical half**: whitelist
+  `rsa3072_mldsa44`, `p384_mldsa65`, `p521_mldsa87`; exclude
+  `p256_mldsa44`, `ed25519_mldsa44`, `ed448_mldsa87` even though the
+  LAMPS draft defines them.
 - **Code/package signing**:
   - RPM: RPMv6 multisig + OpenPGP v6/PQC keys; **RHEL 10.1 tech-preview
     `rpmsign`** and `sq key generate --cipher-suite mldsa87 --profile
@@ -102,8 +114,10 @@ Key facts you must get right:
    intermediate) whose algorithm is selectable:
    `pqc_pki_ca_algorithm: mldsa65` (default), `mldsa87` under
    `pure_pqc`/`cnsa2`, `rsa3072`/`secp384r1` as documented interim
-   baseline, `p256_mldsa44`/`rsa3072_mldsa44` only when
-   `pqc_pki_composite`. A `pure`/`cnsa2` root (a chain no classical client
+   baseline, `rsa3072_mldsa44`/`p384_mldsa65`/`p521_mldsa87` only when
+   `pqc_pki_composite` (composite whitelist is restricted to
+   floor-compliant classical halves — `p256_mldsa44` and
+   `ed*_mldsa*` are excluded by the deprecation/floor policy). A `pure`/`cnsa2` root (a chain no classical client
    can verify) additionally requires the canonical `pqc_pure_ack: true`
    (shared-context rule 11); without it the role falls back to the
    `mldsa65` default with a warning. Root keys land in
@@ -131,7 +145,15 @@ Key facts you must get right:
    `pqc_pki_cert_inventory` list of `{src_csr_or_cert, cn, san}` entries),
    reissue each as ML-DSA (default) or composite (opt-in), write results
    to `pqc_pki_out_dir`, and emit a machine-readable reissue report
-   (JSON) mapping old cert → new cert → algorithm → status.
+   (JSON) mapping old cert → new cert → algorithm → status. Before
+   reissuing, **classify every inventoried certificate's signature
+   algorithm**: `Ed25519`/`Ed448`/any EdDSA OID, `RSA <3072`, or
+   `ECDSA <P-384` → a `deprecated_signature` finding (with the offending
+   cert path/fingerprint, owner, and expiry) and a prioritized reissue
+   entry — EdDSA entries are always top-priority since standalone
+   Ed25519/EdDSA is hard-deprecated; `secp384r1` is the interim reissue
+   target when the relying party cannot consume ML-DSA. Certs meeting
+   the floor but still classical → `classical_signature` finding only.
 5. `roles/pki/tasks/trustanchors.yml` distributes the new anchor via the
    OS trust store (`update-ca-certificates` on Debian/Ubuntu,
    `update-ca-trust`/`trust anchor` on RHEL/SLES, `certctl` on FreeBSD,
@@ -174,7 +196,9 @@ Key facts you must get right:
     RSA-3072/P-384); composite-cert experimental status and OID-shift
     warning; the reissuance pipeline and additive anchor rotation;
     code-signing reality per platform (rpm yes/tech-preview, deb none,
-    firmware via SP 800-208); CA/B SMC013 S/MIME note; and the
+    firmware via SP 800-208); CA/B SMC013 S/MIME note; the
+    Ed25519/EdDSA + below-floor deprecation policy and how
+    `deprecated_signature` findings drive the reissue queue; and the
     private-key custody policy with vault/HSM examples.
 11. `playbooks/pki.yml` honors `--check`/`--diff`, tags work
     (`pki`, `verify`, `pure_pqc`, `cnsa2` — experimental/composite paths
@@ -214,6 +238,11 @@ Key facts you must get right:
   `pqc_pki_retire_classical_anchor` default `false`); with default vars
   the playbook modifies no OS trust store and all issued certs carry
   the private/test-PKI scope marker.
+- An injected Ed25519 (or RSA-2048) cert in `pqc_pki_cert_inventory`
+  produces a `deprecated_signature` finding and a top-priority reissue
+  entry; an ECDSA P-256 cert likewise; an RSA-3072/P-384 cert produces
+  `classical_signature` only. No `p256_mldsa44`/`ed*_mldsa*` composite
+  is ever produced, even when composite is enabled.
 
 ## Out of scope
 
