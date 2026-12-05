@@ -1,0 +1,35 @@
+# Devin snapshot-setup blueprint for flux-capacitor.
+# This repo produces Ansible content for PQC migration; the dev
+# environment needs ansible-core, linting, and Molecule with Docker.
+initialize:
+  - run: |
+      sudo apt-get update
+      sudo apt-get install -y python3-pip python3-venv docker.io yamllint
+      python3 -m venv .venv
+      .venv/bin/pip install --upgrade pip
+      .venv/bin/pip install \
+        "ansible-core>=2.16" \
+        ansible-lint \
+        molecule \
+        molecule-plugins[docker] \
+        testinfra
+maintenance:
+  - run: |
+      . .venv/bin/activate
+      ansible --version
+knowledge:
+  - name: lint
+    contents: |
+      . .venv/bin/activate
+      yamllint .
+      ansible-lint
+  - name: test
+    contents: |
+      . .venv/bin/activate
+      for d in roles/*/molecule/default collections/ansible_collections/*/*/roles/*/molecule/default; do
+        (cd "$(dirname "$d")/.." && molecule test) || exit 1
+      done
+  - name: startup
+    contents: |
+      . .venv/bin/activate
+      ansible-playbook -i inventory/localhost playbooks/site.yml --check --diff

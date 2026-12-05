@@ -1,0 +1,27 @@
+# Ansible
+*.retry
+.vault_pass*
+vault.yml
+vault.yaml
+host_vars/*/vault*
+group_vars/*/vault*
+ansible.cfg.local
+
+# Molecule / test artifacts
+.molecule/
+.cache/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Editor / OS
+*.swp
+*~
+.DS_Store
+
+# Local env
+.env
+.env.*
+!.env.example
+venv/
+.venv/
