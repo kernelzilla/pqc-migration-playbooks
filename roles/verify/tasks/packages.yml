@@ -1,0 +1,40 @@
+---
+# Package floor assertions — versions vs digest §5/§6 floors.
+
+- name: Query component versions
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "openssl version 2>/dev/null | awk '{print $2}' || true"
+    - "ssh -V 2>&1 | sed -n 's/.*OpenSSH_\\([0-9.]*\\).*/\\1/p' | head -1 || true"
+    - "swanctl --version 2>/dev/null | grep -oE '[0-9]+\\.[0-9]+\\.[0-9]+' | head -1 || true"
+    - "openssl list -providers 2>/dev/null | grep -i oqs || true"
+    - "pkg query '%v' liboqs 2>/dev/null || pkg_info -V liboqs 2>/dev/null || rpm -q liboqs --qf '%{VERSION}' 2>/dev/null || dpkg-query -W -f='${Version}' liboqs-dev
+      2>/dev/null || true"
+    - "gnutls-cli --version 2>/dev/null | head -1 | grep -oE '[0-9]+\\.[0-9]+\\.[0-9]+' || true"
+  register: pqc_verify_pkgver
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  tags: [verify]
+
+- name: Evaluate floors
+  vars:
+    ov: "{{ pqc_verify_pkgver.results[0].stdout | trim | default('0.0.0', true) }}"
+    sv: "{{ pqc_verify_pkgver.results[1].stdout | trim | default('0', true) }}"
+    swv: "{{ pqc_verify_pkgver.results[2].stdout | trim | default('0', true) }}"
+    oqs: "{{ pqc_verify_pkgver.results[3].stdout | default('') }}"
+  ansible.builtin.set_fact:
+    pqc_verify_findings: "{{ pqc_verify_findings | default([]) + [ {'name': 'pkg:openssl', 'category': 'packages', 'algorithm': 'openssl ' ~ ov, 'classification':
+      'pq-ready' if ov is version(pqc_verify_floors.openssl_native, '>=') else 'hybrid' if (ov is version(pqc_verify_floors.openssl_provider_min, '>=') and oqs |
+      length > 0) else 'classical-only', 'nistQuantumSecurityLevel': 192 if ov is version('3.5', '>=') else 0, 'non_nist': false, 'evidence': 'openssl ' ~ ov ~ ('
+      +oqsprovider' if oqs | length > 0 else ''), 'floor_met': ov is version('3.5', '>=') or (oqs | length > 0), 'remediation': '' if ov is version('3.5', '>=') else
+      'upgrade OpenSSL >=3.5 or activate oqsprovider path'}, {'name': 'pkg:openssh', 'category': 'packages', 'algorithm': 'openssh ' ~ sv, 'classification': 'pq-ready'
+      if sv is version(pqc_verify_floors.openssh_mlkem_default, '>=') else 'hybrid' if sv is version(pqc_verify_floors.openssh_mlkem_capable, '>=') else 'hybrid'
+      if (pqc_verify_ssh_server.results[0].stdout | default('')) is search('sntrup') else 'classical-only', 'nistQuantumSecurityLevel': 192 if sv is version('9.9',
+      '>=') else 0, 'non_nist': false, 'evidence': 'openssh ' ~ sv, 'floor_met': sv is version('9.9', '>=') or ((pqc_verify_ssh_server.results[0].stdout | default(''))
+      is search('sntrup')), 'remediation': '' if sv is version('9.9', '>=') else 'upgrade OpenSSH (>=9.9 mlkem-capable, >=10.0 default)'}, {'name': 'pkg:strongswan',
+      'category': 'packages', 'algorithm': 'strongswan ' ~ swv, 'classification': 'pq-ready' if swv is version(pqc_verify_floors.strongswan_openssl_backend, '>=')
+      else 'hybrid' if swv is version(pqc_verify_floors.strongswan_rfc9370, '>=') else 'unmeasured' if swv in ['', '0'] else 'classical-only', 'nistQuantumSecurityLevel':
+      0, 'non_nist': false, 'evidence': 'strongswan ' ~ (swv if swv not in ['', '0'] else 'absent'), 'floor_met': swv is version('6.0.0', '>='), 'remediation': ''
+      if swv is version('6.0.0', '>=') else 'install/upgrade strongSwan >=6.0.0 (>=6.0.2 for OpenSSL backend)'}] }}"
+  tags: [verify]

@@ -1,0 +1,77 @@
+---
+# VPN assertions — strongSwan RFC 9370 KE suffixes, libreswan,
+# rosenpass+wg PSK presence.
+
+- name: strongSwan SA probe
+  ansible.builtin.shell: "swanctl --list-sas 2>/dev/null || true"
+  register: pqc_verify_swan
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: "'swanctl' in (pqc_verify_tools | default(''))"
+  tags: [verify]
+
+- name: libreswan status probe
+  ansible.builtin.command: "sh -c 'ipsec whack --status 2>/dev/null || ipsec status 2>/dev/null || true'"
+  register: pqc_verify_lw
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: "'ipsec' in (pqc_verify_tools | default(''))"
+  tags: [verify]
+
+- name: WireGuard PSK probe
+  ansible.builtin.command: >-
+    sh -c 'for i in $(wg show interfaces 2>/dev/null); do
+    echo "== $i"; wg show $i preshared-keys 2>/dev/null; done || true'
+  register: pqc_verify_wg
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: "'wg' in (pqc_verify_tools | default(''))"
+  tags: [verify]
+
+- name: rosenpass daemon probe
+  ansible.builtin.command: "sh -c 'pgrep -l rp rosenpass 2>/dev/null | head -3 || true'"
+  register: pqc_verify_rp
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  tags: [verify]
+
+- name: Classify strongSwan
+  vars:
+    sw: "{{ pqc_verify_swan.stdout | default('') if pqc_verify_swan is defined else '' }}"
+  ansible.builtin.set_fact:
+    pqc_verify_findings: "{{ pqc_verify_findings | default([]) + [{'name': 'ipsec:strongswan', 'category': 'ipsec', 'algorithm': sw | regex_search('AES[^\\s]*|ML_KEM[^\\\
+      s,]*') | default(''), 'classification': 'unmeasured' if sw | length == 0 else 'pq-ready' if (sw is search('(?i)/KE\\d+_ML_KEM') and not (sw is search('(?i)CURVE_25519|ECP|MODP')))
+      else 'hybrid' if sw is search('(?i)KE\\d+_ML_KEM|ML_KEM') else 'classical-only', 'nistQuantumSecurityLevel': 256 if sw is search('ML_KEM_1024') else 192 if
+      sw is search('ML_KEM_768') else 0, 'non_nist': false, 'evidence': sw | truncate(400), 'floor_met': sw is search('(?i)ML_KEM') | bool, 'remediation': '' if sw
+      is search('(?i)ML_KEM') else 'configure RFC 9370 addke/ke1_ proposals (roles/vpn)'}] }}"
+  when: pqc_verify_swan is defined
+  tags: [verify]
+
+- name: Classify libreswan
+  vars:
+    lw: "{{ pqc_verify_lw.stdout | default('') if pqc_verify_lw is defined else '' }}"
+  ansible.builtin.set_fact:
+    pqc_verify_findings: "{{ pqc_verify_findings | default([]) + [{'name': 'ipsec:libreswan', 'category': 'ipsec', 'algorithm': lw | regex_search('(?i)ml_kem[^\\\
+      s,]*|ppk[^\\s,]*') | default(''), 'classification': 'unmeasured' if lw | length == 0 else 'hybrid' if lw is search('(?i)ml_kem') else 'hybrid' if lw is search('(?i)ppk')
+      else 'classical-only', 'nistQuantumSecurityLevel': 192 if lw is search('(?i)ml_kem_768') else 0, 'non_nist': lw is search('(?i)ppk') and not (lw is search('(?i)ml_kem')),
+      'evidence': lw | truncate(400), 'floor_met': lw is search('(?i)ml_kem|ppk') | bool, 'remediation': '' if lw is search('(?i)ml_kem|ppk') else 'libreswan >=5.4
+      + addke1=ml_kem_768 (roles/vpn)'}] }}"
+  when: pqc_verify_lw is defined
+  tags: [verify]
+
+- name: Classify WireGuard
+  vars:
+    wgo: "{{ pqc_verify_wg.stdout | default('') if pqc_verify_wg is defined else '' }}"
+    rpo: "{{ pqc_verify_rp.stdout | default('') if pqc_verify_rp is defined else '' }}"
+  ansible.builtin.set_fact:
+    pqc_verify_findings: "{{ pqc_verify_findings | default([]) + [{ 'name': 'wireguard', 'category': 'wireguard', 'algorithm': 'preshared-key (rosenpass)' if rpo
+      | length > 0 else 'preshared-key', 'classification': 'unmeasured' if wgo | length == 0 else 'hybrid' if (wgo | regex_search('[A-Za-z0-9+/=]{20,}')) else 'classical-only',
+      'nistQuantumSecurityLevel': 128 if (wgo | regex_search('[A-Za-z0-9+/=]{20,}')) else 0, 'non_nist': false, 'evidence': wgo | truncate(300) ~ ' | rp: ' ~ rpo
+      | truncate(80), 'floor_met': (wgo | regex_search('[A-Za-z0-9+/=]{20,}')) | bool, 'remediation': 'deploy rosenpass or out-of-band PQ PSK rotation (roles/vpn)'
+      if not (wgo | regex_search('[A-Za-z0-9+/=]{20,}')) else ''}] }}"
+  when: pqc_verify_wg is defined
+  tags: [verify]

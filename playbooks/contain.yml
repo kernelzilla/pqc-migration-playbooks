@@ -1,0 +1,23 @@
+---
+# Phase 8 — Containment of non-upgradable cryptography (NSA step 6).
+
+- name: Containment
+  hosts: "{{ pqc_contain_hosts | default('all') }}"
+  gather_facts: true
+  tags: [contain]
+  roles:
+    - role: contain
+      tags: [contain, inventory, verify]
+      when:
+        - pqc_enabled | default(true) | bool
+        - pqc_contain_enabled | default(true) | bool
+
+  post_tasks:
+    - name: Summary — exception / conditional-exception / violation counts
+      ansible.builtin.debug:
+        msg: >-
+          EXCEPTION={{ pqc_contain_counts.exceptions | default(0) }}
+          CONDITIONAL-EXCEPTION={{ pqc_contain_counts.conditional_exceptions | default(0) }}
+          VIOLATION={{ pqc_contain_counts.violations | default(0) }}
+          records={{ pqc_contain_exceptions_dir | default('/var/lib/pqc-reports/containment/exceptions') }}
+      tags: [contain]

@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly PQC weak-crypto detection
+
+[Timer]
+OnCalendar={{ pqc_contain_scan_schedule }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,114 @@
+---
+# Consolidated report — merge own findings with any platform-role
+# pqc_surfaces entries, compute summary + overall + gates, emit JSON+MD.
+
+- name: Merge platform surfaces into finding list (soft contract)
+  ansible.builtin.set_fact:
+    pqc_verify_findings: "{{ pqc_verify_findings | default([]) + (pqc_surfaces | default([]) | selectattr('classification', 'defined') | list) }}"
+  when: pqc_surfaces is defined and pqc_surfaces | length > 0
+  tags: [verify]
+
+- name: Normalize merged surface fields (append loop — item per element)
+  ansible.builtin.set_fact:
+    pqc_verify_findings_norm: "{{ pqc_verify_findings_norm | default([]) + [item | combine({'name': item.name | default(item.surface
+      | default(item.component | default('unknown'))), 'category': item.category | default(item.domain | default(item.surface
+      | default('misc'))), 'algorithm': item.algorithm | default(''), 'nistQuantumSecurityLevel': item.nistQuantumSecurityLevel
+      | default(0), 'non_nist': item.non_nist | default(false), 'evidence': item.evidence | default(''), 'floor_met': item.floor_met
+      | default(false), 'remediation': item.remediation | default(item.recommended_action | default(''))})] }}"
+  loop: "{{ pqc_verify_findings | default([]) }}"
+  when: pqc_verify_findings | default([]) | length > 0
+  tags: [verify]
+
+- name: Replace findings with normalized set
+  ansible.builtin.set_fact:
+    pqc_verify_findings: "{{ pqc_verify_findings_norm }}"
+  when: pqc_verify_findings_norm is defined
+  tags: [verify]
+
+- name: Summary counts per classification
+  ansible.builtin.set_fact:
+    pqc_verify_summary: "{{ {'pq-ready': pqc_verify_findings | selectattr('classification', 'equalto', 'pq-ready') | list | length, 'hybrid': pqc_verify_findings
+      | selectattr('classification', 'equalto', 'hybrid') | list | length, 'classical-only': pqc_verify_findings | selectattr('classification', 'equalto', 'classical-only')
+      | list | length, 'contained': pqc_verify_findings | selectattr('classification', 'equalto', 'contained') | list | length, 'unmeasured': pqc_verify_findings
+      | selectattr('classification', 'equalto', 'unmeasured') | list | length} }}"
+
+- name: Overall classification (unmeasured EXCLUDED from ordering)
+  ansible.builtin.set_fact:
+    pqc_verify_overall: >-
+      {{ 'classical-only' if pqc_verify_summary['classical-only'] | int > 0
+         else 'contained' if pqc_verify_summary.contained | int > 0
+         else 'hybrid' if pqc_verify_summary.hybrid | int > 0
+         else 'pq-ready' if pqc_verify_summary['pq-ready'] | int > 0
+         else 'unmeasured' }}
+
+- name: Report dir (tmpdir under dry-run)
+  ansible.builtin.set_fact:
+    pqc_verify_report_dir_eff: >-
+      {{ '/tmp/pqc-verify-dryrun' if pqc_dry_run | bool else pqc_verify_report_dir }}
+
+- name: Ensure report dir
+  ansible.builtin.file:
+    path: "{{ pqc_verify_report_dir_eff }}"
+    state: directory
+    mode: "0755"
+
+- name: Emit JSON report
+  ansible.builtin.template:
+    src: pqc-readiness.json.j2
+    dest: "{{ pqc_verify_report_dir_eff }}/pqc-readiness-{{ inventory_hostname }}.json"
+    mode: "0644"
+  tags: [verify]
+
+- name: Emit Markdown report
+  ansible.builtin.template:
+    src: pqc-readiness.md.j2
+    dest: "{{ pqc_verify_report_dir_eff }}/pqc-readiness-{{ inventory_hostname }}.md"
+    mode: "0644"
+  tags: [verify]
+
+- name: Register verify results (rule 12)
+  ansible.builtin.set_fact:
+    pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({ 'verify': { 'summary': pqc_verify_summary, 'overall': pqc_verify_overall, 'report_json':
+      pqc_verify_report_dir_eff ~ '/pqc-readiness-' ~ inventory_hostname ~ '.json', 'report_md': pqc_verify_report_dir_eff ~ '/pqc-readiness-' ~ inventory_hostname
+      ~ '.md', 'gates': { 'fail_on_classical': pqc_verify_fail_on_classical | bool, 'fail_on_unmeasured': pqc_verify_fail_on_unmeasured | bool, 'strict': pqc_strict
+      | bool, 'negative_tests': pqc_verify_negative_tests | bool }}}) }}"
+  tags: [verify]
+
+- name: Warn on classical/contained surfaces (rollout mode)
+  ansible.builtin.debug:
+    msg: >-
+      Classical/contained surfaces present (gate open):
+      {{ pqc_verify_findings | selectattr('classification', 'in', ['classical-only', 'contained'])
+         | map(attribute='name') | list | join(', ') }} — see report for remediations.
+  when:
+    - (pqc_verify_summary['classical-only'] | int + pqc_verify_summary.contained | int) > 0
+    - not pqc_verify_fail_on_classical | bool
+  tags: [verify]
+
+- name: CI gate — fail on classical/contained when requested
+  ansible.builtin.fail:
+    msg: >-
+      pqc_verify_fail_on_classical: offending surfaces:
+      {{ pqc_verify_findings | selectattr('classification', 'in', ['classical-only', 'contained'])
+         | map(attribute='name') | list | join(', ') }}.
+      Remediations: {{ pqc_verify_findings
+         | selectattr('classification', 'in', ['classical-only', 'contained'])
+         | map(attribute='remediation') | list | join(' | ') }}
+  when:
+    - pqc_verify_fail_on_classical | bool
+    - (pqc_verify_summary['classical-only'] | int + pqc_verify_summary.contained | int) > 0
+  tags: [verify]
+
+- name: Gate on unmeasured (opt-in; strict escalates)
+  ansible.builtin.fail:
+    msg: >-
+      {{ 'pqc_verify_fail_on_unmeasured' if pqc_verify_fail_on_unmeasured | bool else 'pqc_strict' }}:
+      {{ pqc_verify_summary.unmeasured }} surface(s) unmeasured —
+      a probe the toolchain cannot express is not evidence of weak crypto,
+      but gates say fail: {{ pqc_verify_findings
+        | selectattr('classification', 'equalto', 'unmeasured')
+        | map(attribute='name') | list | join(', ') }}
+  when:
+    - pqc_verify_summary.unmeasured | int > 0
+    - (pqc_verify_fail_on_unmeasured | bool or pqc_strict | bool)
+  tags: [verify]

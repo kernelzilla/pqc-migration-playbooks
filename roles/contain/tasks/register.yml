@@ -1,0 +1,17 @@
+---
+# Register pqc_verify_results.contain + summary counts (rule 12).
+
+- name: Register containment results
+  ansible.builtin.set_fact:
+    pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'contain': {'exceptions': pqc_contain_counts.exceptions | default(0), 'conditional_exceptions':
+      pqc_contain_counts.conditional_exceptions | default(0), 'violations': pqc_contain_counts.violations | default(0), 'findings': pqc_contain_findings_eff | default([]),
+      'report_dir': pqc_contain_report_dir, 'segmentation_applied': pqc_contain_segment | bool}}) }}"
+
+- name: Summary line
+  ansible.builtin.debug:
+    msg: >-
+      containment: {{ pqc_contain_counts.exceptions | default(0) }} exception(s),
+      {{ pqc_contain_counts.conditional_exceptions | default(0) }} conditional-exception(s),
+      {{ pqc_contain_counts.violations | default(0) }} violation(s) —
+      records in {{ pqc_contain_exceptions_dir }}.
+  tags: [contain]

@@ -1,0 +1,59 @@
+---
+- name: Gate check
+  when:
+    - pqc_enabled | bool
+    - pqc_contain_enabled | bool
+  block:
+    - name: Create report tmpdir for dry-run/check mode
+      ansible.builtin.tempfile:
+        state: directory
+      register: pqc_contain_tmpdir
+      changed_when: false
+      check_mode: false
+      when: pqc_dry_run | bool or ansible_check_mode | bool
+
+    - name: Redirect report dir under dry-run/check mode
+      ansible.builtin.set_fact:
+        pqc_contain_report_dir: >-
+          {{ pqc_contain_tmpdir.path ~ '/containment'
+             if (pqc_dry_run | bool or ansible_check_mode | bool)
+             else pqc_contain_report_dir }}
+      when: pqc_dry_run | bool or ansible_check_mode | bool
+
+    - name: Redirect exceptions dir + owner under dry-run/check mode
+      ansible.builtin.set_fact:
+        pqc_contain_exceptions_dir: "{{ pqc_contain_report_dir }}/exceptions"
+        pqc_contain_report_owner: "{{ ansible_user_id | default('root') }}"
+      when: pqc_dry_run | bool or ansible_check_mode | bool
+
+    - name: Consume/normalize findings
+      ansible.builtin.include_tasks: inventory-consume.yml
+      tags: [contain, inventory]
+
+    - name: Render exception records
+      ansible.builtin.include_tasks: exceptions.yml
+      tags: [contain]
+
+    - name: Opt-in firewall segmentation
+      ansible.builtin.include_tasks: segment.yml
+      tags: [contain]
+      when: pqc_contain_segment | bool
+
+    - name: Scheduled weak-crypto detection
+      ansible.builtin.include_tasks: detect-schedule.yml
+      tags: [contain, verify]
+      when: not (pqc_dry_run | bool)
+
+    - name: SIEM stub
+      ansible.builtin.include_tasks: siem-stub.yml
+      tags: [contain]
+      when: not (pqc_dry_run | bool)
+
+    - name: Register containment results
+      ansible.builtin.include_tasks: register.yml
+      tags: [contain, verify]
+
+- name: Disabled notice
+  ansible.builtin.debug:
+    msg: "contain role skipped: pqc_enabled/pqc_contain_enabled is false."
+  when: not (pqc_enabled | bool and pqc_contain_enabled | bool)

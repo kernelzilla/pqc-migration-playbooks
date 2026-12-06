@@ -1,0 +1,38 @@
+---
+- name: Verify — contain
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Exception records exist (json + md)
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /var/lib/pqc-reports/containment/exceptions/isakmp.json
+        - /var/lib/pqc-reports/containment/exceptions/isakmp.md
+        - /var/lib/pqc-reports/containment/exceptions/legacy-api.json
+      register: pqc_st
+
+    - name: Assert records rendered
+      ansible.builtin.assert:
+        that: item.stat.exists
+        fail_msg: "missing exception record {{ item.stat.path }}"
+      loop: "{{ pqc_st.results }}"
+
+    - name: Assert registered results
+      ansible.builtin.assert:
+        that:
+          - pqc_verify_results.contain.exceptions | int == 2
+          - pqc_verify_results.contain.conditional_exceptions | int == 1
+        fail_msg: "containment counts wrong: {{ pqc_verify_results.contain }}"
+
+    - name: Script installed
+      ansible.builtin.stat:
+        path: /usr/local/sbin/detect-weak-crypto.sh
+      register: pqc_script
+
+    - name: Assert script present
+      ansible.builtin.assert:
+        that:
+          - pqc_script.stat.exists
+          - pqc_script.stat.isreg

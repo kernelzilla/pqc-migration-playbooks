@@ -1,0 +1,29 @@
+---
+- name: Converge — contain
+  hosts: all
+  become: true
+  vars:
+    pqc_enabled: true
+    pqc_contain_enabled: true
+    pqc_contain_segment: false
+    pqc_contain_report_dir: /var/lib/pqc-reports/containment
+    pqc_contain_findings:
+      - product: racoon
+        service: isakmp
+        port: "500/udp"
+        algorithm: IKEv1-DH
+        reason_unfixable: abandoned daemon — no PQ path
+        criticality: high
+        owner: net-ops
+        path_forward: replace with strongSwan >=6.0.2 before 2030-12-31
+      - product: legacy-app
+        service: legacy-api
+        port: "8443/tcp"
+        algorithm: TLS1.2-ECDHE-P384
+        classification: CONDITIONAL-EXCEPTION
+        reason_unfixable: vendor EOL appliance
+        criticality: medium
+        owner: app-team
+        path_forward: vendor replacement contract before 2030-12-31
+  roles:
+    - role: contain

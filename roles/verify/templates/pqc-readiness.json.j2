@@ -1,0 +1,22 @@
+{
+  "schema": "fluxcapacitor.pqc/pqc-readiness/1",
+  "host": {{ inventory_hostname | to_json }},
+  "timestamp": {{ ansible_date_time.iso8601 | to_json }},
+  "os": {
+    "distribution": {{ ansible_distribution | default('') | to_json }},
+    "version": {{ ansible_distribution_version | default('') | to_json }},
+    "family": {{ ansible_os_family | default('') | to_json }}
+  },
+  "surfaces": {{ pqc_verify_findings | default([]) | to_json }},
+  "summary": {{ pqc_verify_summary | default({}) | to_json }},
+  "overall": {{ pqc_verify_overall | default('unmeasured') | to_json }},
+  "negative_tests": {{ pqc_verify_negative_results | default({}) | to_json }},
+  "effective_config": {{ pqc_verify_effective_config | default({}) | to_json }},
+  "gates": {
+    "fail_on_classical": {{ pqc_verify_fail_on_classical | bool | to_json }},
+    "fail_on_unmeasured": {{ pqc_verify_fail_on_unmeasured | bool | to_json }},
+    "strict": {{ pqc_strict | bool | to_json }},
+    "negative_tests": {{ pqc_verify_negative_tests | bool | to_json }},
+    "dry_run": {{ pqc_dry_run | bool | to_json }}
+  }
+}

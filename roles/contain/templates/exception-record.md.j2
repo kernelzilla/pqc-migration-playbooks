@@ -1,0 +1,17 @@
+# PQC exception record — {{ pqc_exc.service | default(pqc_exc.product) }}
+
+- **Product**: {{ pqc_exc.product | default('?') }}
+- **Service / port**: {{ pqc_exc.service | default('?') }} / {{ pqc_exc.port | default('?') }}
+- **Affected algorithm(s)**: {{ pqc_exc.algorithm | default('?') }}
+- **Criticality**: {{ pqc_exc.criticality | default('medium') }}
+- **Classification**: {{ pqc_exc.classification | default('EXCEPTION') }}
+- **Reason it cannot be upgraded**: {{ pqc_exc.reason_unfixable | default('?') }}
+- **Compensating controls**: {{ (pqc_exc.compensating_controls | default(['documented-exception', 'scheduled-weak-crypto-scanning'] + (['firewall-segmentation'] if pqc_contain_segment | bool else []))) | join(', ') }}
+- **Path forward**: {{ pqc_exc.path_forward | default('MISSING — required') }}
+- **Record date**: {{ ansible_date_time.date }}
+- **Host**: {{ inventory_hostname }}
+
+Governing dates: equipment that can't support CNSA 2.0 must be phased
+out by **2030-12-31**; CNSA 2.0 mandated for all protocol use
+**2031-12-31**; NIST IR 8547 disallows quantum-vulnerable public-key
+algorithms after **2035**.

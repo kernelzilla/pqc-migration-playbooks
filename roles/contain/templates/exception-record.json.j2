@@ -1,0 +1,22 @@
+{
+  "schema": "fluxcapacitor.pqc/exception-record/1",
+  "product": {{ pqc_exc.product | default('') | to_json }},
+  "service": {{ pqc_exc.service | default('') | to_json }},
+  "port": {{ pqc_exc.port | default('') | to_json }},
+  "algorithms": {{ (pqc_exc.algorithm | default('')) | to_json }},
+  "criticality": {{ pqc_exc.criticality | default('medium') | to_json }},
+  "reason_unfixable": {{ pqc_exc.reason_unfixable | default('') | to_json }},
+  "compensating_controls": {{ (pqc_exc.compensating_controls | default(
+    ['documented-exception', 'scheduled-weak-crypto-scanning'] +
+    (['firewall-segmentation'] if pqc_contain_segment | bool else []))) | to_json }},
+  "path_forward": {{ pqc_exc.path_forward | default('') | to_json }},
+  "governing_dates": {
+    "cnsa2_phaseout": "2030-12-31",
+    "cnsa2_mandate": "2031-12-31",
+    "nist_ir8547_disallowance": "2035"
+  },
+  "record_date": {{ ansible_date_time.date | to_json }},
+  "classification": {{ pqc_exc.classification | default('EXCEPTION') | to_json }},
+  "host": {{ inventory_hostname | to_json }},
+  "owner": {{ pqc_exc.owner | default('unassigned') | to_json }}
+}

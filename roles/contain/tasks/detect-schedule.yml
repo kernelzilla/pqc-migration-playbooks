@@ -1,0 +1,78 @@
+---
+# Scheduled weak-crypto detection — script install, report dir,
+# target list, systemd timer + cron fallback. Read-only on targets.
+
+- name: Ensure script install dir exists (NetBSD base lacks /usr/local/sbin)
+  ansible.builtin.file:
+    path: "{{ pqc_contain_script_path | dirname }}"
+    state: directory
+    mode: "0755"
+
+- name: Install detect-weak-crypto.sh
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/detect-weak-crypto.sh"
+    dest: "{{ pqc_contain_script_path }}"
+    mode: "0755"
+    owner: "{{ pqc_contain_report_owner }}"
+    backup: true
+  failed_when: false
+
+- name: Ensure report dir
+  ansible.builtin.file:
+    path: "{{ pqc_contain_report_dir }}"
+    state: directory
+    mode: "{{ pqc_contain_dir_mode }}"
+    owner: "{{ pqc_contain_report_owner }}"
+
+- name: Auto-gather listeners when no targets given
+  ansible.builtin.command: >-
+    sh -c '(ss -tln 2>/dev/null || netstat -tln 2>/dev/null) |
+    grep -oE ":[0-9]+" | tr -d ":" | sort -un |
+    grep -vE "^(22|25|53)$" | head -40 | sed "s/^/localhost:/" || true'
+  register: pqc_contain_autotargets
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_contain_targets | length == 0
+
+- name: Write target list
+  ansible.builtin.copy:
+    dest: "{{ pqc_contain_report_dir }}/targets.txt"
+    mode: "0640"
+    owner: "{{ pqc_contain_report_owner }}"
+    content: "{{ (pqc_contain_targets if pqc_contain_targets | length > 0 else pqc_contain_autotargets.stdout_lines | default([])) | join('\n') }}\n"
+
+- name: systemd timer (preferred)
+  when: ansible_service_mgr == 'systemd'
+  block:
+    - name: Render service unit
+      ansible.builtin.template:
+        src: detect-weak-crypto.service.j2
+        dest: /etc/systemd/system/detect-weak-crypto.service
+        mode: "0644"
+
+    - name: Render timer unit
+      ansible.builtin.template:
+        src: detect-weak-crypto.timer.j2
+        dest: /etc/systemd/system/detect-weak-crypto.timer
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Enable timer
+      ansible.builtin.systemd:
+        name: detect-weak-crypto.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+      failed_when: false
+
+- name: cron fallback (non-systemd / BSD)
+  ansible.builtin.cron:
+    name: "pqc-weak-crypto-scan"
+    minute: "0"
+    hour: "3"
+    weekday: "0"
+    job: "{{ pqc_contain_script_path }} --targets-file {{ pqc_contain_report_dir }}/targets.txt --out-dir {{ pqc_contain_report_dir }} >> {{ pqc_contain_report_dir
+      }}/scan.log 2>&1"
+    user: "{{ pqc_contain_report_owner }}"
+  when: ansible_service_mgr != 'systemd'

@@ -1,0 +1,28 @@
+---
+# verify role defaults — all pqc_verify_* vars documented in README.
+
+pqc_enabled: true
+pqc_verify_enabled: true
+pqc_strict: false
+pqc_dry_run: false
+
+# Endpoints — auto-detected when empty; list of "host:port" pairs
+pqc_verify_tls_endpoints: []
+pqc_verify_tls_group: "" # empty = auto (X25519MLKEM768 native, x25519_mlkem768 w/ oqsprovider)
+pqc_verify_ssh_target: localhost
+pqc_verify_ssh_port: 22
+pqc_verify_ssh_connect_opts: "-oStrictHostKeyChecking=accept-new -oConnectTimeout=5 -oBatchMode=yes"
+
+# Optional tooling
+pqc_verify_use_testssl: auto # auto|always|never
+pqc_verify_use_nmap: false
+pqc_verify_negative_tests: false # non-disruption proofs (X25519-only client etc.)
+
+# Gates
+pqc_verify_fail_on_classical: false
+pqc_verify_fail_on_unmeasured: false
+
+# Report outputs (canonical shared vars)
+pqc_report_dir: /var/lib/pqc-reports
+pqc_controller_report_dir: reports
+pqc_verify_report_dir: "{{ pqc_report_dir }}"

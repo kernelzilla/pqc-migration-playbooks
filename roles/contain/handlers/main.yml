@@ -1,0 +1,15 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+  listen: Reload systemd
+
+- name: Reload pf
+  ansible.builtin.command: "pfctl -f /etc/pf.conf"
+  listen: Reload pf
+  changed_when: true
+  failed_when: false
+
+- name: Rollback contain
+  ansible.builtin.include_tasks: rollback.yml
+  listen: Rollback contain

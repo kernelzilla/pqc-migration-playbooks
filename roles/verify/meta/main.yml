@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  author: fluxcapacitor.pqc
+  description: Read-only PQC negotiation verification, classification, and reporting layer
+  license: Apache-2.0
+  min_ansible_version: "2.16"
+  platforms:
+    - name: GenericUNIX
+      versions: [all]
+  galaxy_tags: [pqc, verification, compliance, security]
+# Soft contract only — consumes pqc_platform_facts/pqc_surfaces when a
+# platform role ran first, but works standalone on unconverted hosts.
+dependencies: []

@@ -1,0 +1,20 @@
+# PQC readiness — {{ inventory_hostname }}
+
+- Generated: {{ ansible_date_time.iso8601 }}
+- OS: {{ ansible_distribution | default('?') }} {{ ansible_distribution_version | default('') }}
+- Overall classification: **{{ pqc_verify_overall | default('unmeasured') }}**
+
+| Surface | Category | Algorithm | Classification | NIST level | Floor | Remediation |
+|---|---|---|---|---|---|---|
+{% for s in pqc_verify_findings | default([]) -%}
+| {{ s.name | default(s.surface | default('?')) }} | {{ s.category | default(s.surface | default('?')) }} | {{ s.algorithm | default('') }} | {{ s.classification }} | {{ s.nistQuantumSecurityLevel | default(0) }} | {{ s.floor_met | default(false) }} | {{ s.remediation | default('') }} |
+{% endfor %}
+
+## Summary
+
+{% for k, v in pqc_verify_summary | default({}) | dictsort -%}
+- {{ k }}: {{ v }}
+{% endfor %}
+
+`unmeasured` is excluded from the overall ordering; it gates only via
+`pqc_verify_fail_on_unmeasured`/`pqc_strict`.

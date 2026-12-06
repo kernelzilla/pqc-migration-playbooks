@@ -1,0 +1,21 @@
+---
+- name: Verify — verify role outputs
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert verify results registered
+      ansible.builtin.assert:
+        that:
+          - "'verify' in (pqc_verify_results | default({}))"
+          - pqc_verify_summary is defined
+          - pqc_verify_overall is defined
+        fail_msg: "verify contract facts missing"
+
+    - name: Assert report artifact exists
+      ansible.builtin.stat:
+        path: "{{ '/tmp/pqc-verify-dryrun' if pqc_dry_run | default(false) | bool else pqc_verify_report_dir }}/pqc-readiness-{{ inventory_hostname }}.json"
+      register: rep
+    - name: Report exists
+      ansible.builtin.assert:
+        that: rep.stat.exists
+        fail_msg: "pqc-readiness JSON not emitted"

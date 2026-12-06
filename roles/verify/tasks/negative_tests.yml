@@ -1,0 +1,53 @@
+---
+# Negative tests — non-disruption proofs. Opt-in via
+# pqc_verify_negative_tests. Hybrid MUST accept classical clients;
+# pure MUST reject them (else misconfig).
+
+- name: Classical X25519-only client probe (non-disruption proof)
+  vars:
+    ep: "{{ pqc_verify_eps[0] | default('localhost:443') }}"
+  ansible.builtin.command: >-
+    sh -c 'printf "" | openssl s_client -groups X25519 -tls1_3
+    -connect {{ ep }} -brief </dev/null 2>&1 | head -10 || true'
+  register: pqc_verify_nt_tls
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_verify_eps | default([]) | length > 0
+  tags: [verify]
+
+- name: Evaluate classical-client result vs expected profile
+  vars:
+    nt: "{{ pqc_verify_nt_tls.stdout | default('') if pqc_verify_nt_tls is defined else '' }}"
+    pure_expected: "{{ pqc_profile | default('') in ['pure', 'cnsa2'] }}"
+  ansible.builtin.set_fact:
+    pqc_verify_negative_results: "{{ pqc_verify_negative_results | default({}) | combine({'classical_client_under_hybrid': 'unmeasured' if nt | length == 0 else 'pass'
+      if (not pure_expected | bool) and (nt is search('(?i)negotiated|Temp Key|Cipher')) else 'misconfig' if pure_expected | bool and (nt is search('(?i)negotiated|Temp
+      Key|Cipher')) else 'pass' if pure_expected | bool and (nt is search('(?i)handshake failure|no ciphers|alert')) else 'warn'}) }}"
+
+- name: Record negative-test surface
+  ansible.builtin.set_fact:
+    pqc_verify_findings: "{{ pqc_verify_findings | default([]) + [{ 'name': 'negative-tls-classical-client', 'category': 'tls', 'algorithm': 'X25519', 'classification':
+      'unmeasured' if (pqc_verify_nt_tls.stdout | default('') | length == 0) else 'unmeasured', 'nistQuantumSecurityLevel': 0, 'non_nist': false, 'evidence': (pqc_verify_nt_tls.stdout
+      | default('') | truncate(300)) ~ ' => ' ~ (pqc_verify_negative_results.classical_client_under_hybrid | default('')), 'floor_met': true, 'remediation': 'pure
+      profile leaking classical fallback' if pqc_verify_negative_results.classical_client_under_hybrid | default('') == 'misconfig' else ''}] }}"
+  when: pqc_verify_eps | default([]) | length > 0
+  tags: [verify]
+
+- name: SSH classical-only probe (curve25519 under hybrid succeeds)
+  ansible.builtin.shell: >-
+    ssh -v -oKexAlgorithms=curve25519-sha256 {{ pqc_verify_ssh_connect_opts }}
+    -p {{ pqc_verify_ssh_port }} {{ pqc_verify_ssh_target }} true 2>&1 |
+    grep -iE "kex: algorithm|no matching" | head -5 || true
+  register: pqc_verify_nt_ssh
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_verify_ssh_ver | default('0') is version('7.0', '>=')
+  tags: [verify]
+
+- name: Record SSH negative result
+  ansible.builtin.set_fact:
+    pqc_verify_negative_results: "{{ pqc_verify_negative_results | default({}) | combine({'classical_client_under_hybrid_ssh': 'unmeasured' if (pqc_verify_nt_ssh.stdout
+      | default('') | length == 0) else 'pass' if (pqc_verify_nt_ssh.stdout is search('(?i)kex: algorithm')) else 'warn'}) }}"
+  tags: [verify]

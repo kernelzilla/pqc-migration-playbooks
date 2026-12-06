@@ -1,0 +1,65 @@
+---
+# One exception record per unfixable service — JSON + Markdown.
+
+- name: Ensure exceptions dir
+  ansible.builtin.file:
+    path: "{{ pqc_contain_exceptions_dir }}"
+    state: directory
+    mode: "{{ pqc_contain_dir_mode }}"
+    owner: "{{ pqc_contain_report_owner }}"
+
+- name: Render exception records (JSON)
+  ansible.builtin.template:
+    src: exception-record.json.j2
+    dest: "{{ pqc_contain_exceptions_dir }}/{{ item.service | default(item.product) | regex_replace('[^a-zA-Z0-9_-]', '_') }}.json"
+    mode: "{{ pqc_contain_report_mode }}"
+    owner: "{{ pqc_contain_report_owner }}"
+    backup: true
+  loop: "{{ pqc_contain_findings_eff | default([]) }}"
+  loop_control:
+    label: "{{ item.service | default(item.product) }}"
+  vars:
+    pqc_exc: "{{ item }}"
+
+- name: Render exception records (Markdown)
+  ansible.builtin.template:
+    src: exception-record.md.j2
+    dest: "{{ pqc_contain_exceptions_dir }}/{{ item.service | default(item.product) | regex_replace('[^a-zA-Z0-9_-]', '_') }}.md"
+    mode: "{{ pqc_contain_report_mode }}"
+    owner: "{{ pqc_contain_report_owner }}"
+    backup: true
+  loop: "{{ pqc_contain_findings_eff | default([]) }}"
+  loop_control:
+    label: "{{ item.service | default(item.product) }}"
+  vars:
+    pqc_exc: "{{ item }}"
+
+- name: Warn on missing path forward (fail only under strict)
+  ansible.builtin.debug:
+    msg: >-
+      Exception '{{ item.service | default(item.product) }}' has NO
+      path_forward — every record must carry a path forward aligned to
+      2030-12-31 phase-out / 2031-12-31 mandate / 2035 disallowance.
+  loop: "{{ pqc_contain_findings_eff | default([]) }}"
+  loop_control:
+    label: "{{ item.service | default(item.product) }}"
+  when: (item.path_forward | default('') | length) == 0
+  register: pqc_contain_missing_pf
+
+- name: Strict fail on missing path forward
+  ansible.builtin.fail:
+    msg: "pqc_strict: exception record(s) missing path_forward."
+  when:
+    - pqc_strict | bool
+    - (pqc_contain_missing_pf.results | default([]) | selectattr('msg', 'defined') | list | length) > 0
+    - (pqc_contain_findings_eff | default([]) | selectattr('path_forward', 'undefined') | list | length + pqc_contain_findings_eff | default([]) |
+      selectattr('path_forward', 'equalto', '') | list | length) > 0
+
+- name: Classify findings counts
+  ansible.builtin.set_fact:
+    pqc_contain_counts:
+      exceptions: "{{ pqc_contain_findings_eff | default([]) | length }}"
+      conditional_exceptions: "{{ pqc_contain_findings_eff | default([]) | selectattr('classification', 'defined') | selectattr('classification', 'equalto',
+        'CONDITIONAL-EXCEPTION') | list | length }}"
+      violations: "{{ pqc_contain_findings_eff | default([]) | selectattr('classification', 'defined') | selectattr('classification', 'equalto', 'VIOLATION') | list
+        | length }}"

@@ -1,0 +1,32 @@
+---
+# contain role defaults — every var prefixed pqc_.
+
+pqc_enabled: true
+pqc_contain_enabled: true
+pqc_strict: false
+pqc_dry_run: false
+
+# Inputs — normalized findings from other roles or extra-vars
+# entry: {product, service, port, algorithm, reason_unfixable,
+#         criticality, owner, path_forward}
+pqc_contain_findings: []
+
+# Outputs
+pqc_contain_report_dir: /var/lib/pqc-reports/containment
+pqc_contain_exceptions_dir: "{{ pqc_contain_report_dir }}/exceptions"
+pqc_contain_report_owner: root
+pqc_contain_report_mode: "0640"
+pqc_contain_dir_mode: "0750"
+
+# Segmentation — EXPLICIT OPT-IN ONLY, never default
+pqc_contain_segment: false
+pqc_contain_allowed_sources: ["10.0.0.0/8"] # CIDRs allowed to reach non-PQ listeners
+pqc_contain_rule_prefix: "pqc-contain"
+
+# Scheduled detection
+pqc_contain_script_path: /usr/local/sbin/detect-weak-crypto.sh
+pqc_contain_targets: [] # host:port list; empty → auto-gather listeners
+pqc_contain_scan_schedule: weekly # OnCalendar=weekly / cron 0 3 * * 0
+
+# SIEM stub — optional webhook; never required
+pqc_contain_siem_webhook: ""

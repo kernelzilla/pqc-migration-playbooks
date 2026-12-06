@@ -1,0 +1,56 @@
+---
+# Standalone verification playbook — inventory (read mode) then
+# verify role; merges host fragments into a fleet report on the
+# controller.
+
+- name: Inventory + verify
+  hosts: "{{ pqc_verify_hosts | default('all') }}"
+  gather_facts: true
+  tags: [verify]
+  roles:
+    - role: inventory
+      tags: [inventory]
+      vars:
+        pqc_inventory_report_only: true
+      when: pqc_verify_run_inventory | default(true) | bool
+
+    - role: verify
+      tags: [verify]
+      when:
+        - pqc_enabled | default(true) | bool
+        - pqc_verify_enabled | default(true) | bool
+
+  post_tasks:
+    - name: Fetch host report fragments to controller
+      ansible.builtin.fetch:
+        src: "{{ (pqc_dry_run | default(false) | bool) | ternary('/tmp/pqc-verify-dryrun', pqc_report_dir | default('/var/lib/pqc-reports')) }}/pqc-readiness-{{ inventory_hostname
+          }}.{{ item }}"
+        dest: "{{ pqc_controller_report_dir | default('reports') }}/"
+        flat: true
+        fail_on_missing: false
+      loop: [json, md]
+      tags: [verify]
+      when: not (pqc_dry_run | default(false) | bool)
+
+    - name: Merge fleet report (controller)
+      ansible.builtin.command: >-
+        sh -c 'ls {{ pqc_controller_report_dir | default("reports") }}/pqc-readiness-*.json 2>/dev/null | head -200'
+      register: pqc_fleet_files
+      changed_when: false
+      failed_when: false
+      delegate_to: localhost
+      run_once: true
+      tags: [verify]
+      when: not (pqc_dry_run | default(false) | bool)
+
+    - name: Fleet merge summary (controller)
+      ansible.builtin.debug:
+        msg: >-
+          Fleet fragments: {{ pqc_fleet_files.stdout_lines | default([]) | length }} hosts.
+          Merge into pqc-readiness-fleet.json/.md with scripts/pqc-report.sh --merge or jq:
+          jq -s '{fleet: .}' {{ pqc_controller_report_dir | default('reports') }}/pqc-readiness-*.json
+          > {{ pqc_controller_report_dir | default('reports') }}/pqc-readiness-fleet.json
+      delegate_to: localhost
+      run_once: true
+      tags: [verify]
+      when: not (pqc_dry_run | default(false) | bool)

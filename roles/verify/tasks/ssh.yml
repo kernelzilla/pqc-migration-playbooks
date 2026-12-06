@@ -1,0 +1,65 @@
+---
+# SSH assertions — client probe + server-side effective config.
+
+- name: Server-side capability + effective config (root needs -C spec)
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "ssh -Q kex 2>/dev/null || true"
+    - "sshd -T -C user=root,host=x,addr=1.2.3.4 2>/dev/null | grep -i '^kexalgorithms' || sshd -T 2>/dev/null | grep -i '^kexalgorithms' || true"
+  register: pqc_verify_ssh_server
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  tags: [verify]
+
+- name: Client-side negotiated-KEX probe
+  ansible.builtin.shell: >-
+    ssh -v -oKexAlgorithms=mlkem768x25519-sha256 {{ pqc_verify_ssh_connect_opts }}
+    -p {{ pqc_verify_ssh_port }} {{ pqc_verify_ssh_target }} true 2>&1 |
+    grep -iE "kex: algorithm|peer server KEXINIT|Bad SSH2|key exchange" | head -10 || true
+  register: pqc_verify_ssh_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_verify_ssh_ver | default('0') is version('9.9', '>=')
+  tags: [verify]
+
+- name: Old-client note (<9.9 cannot express mlkem option)
+  ansible.builtin.set_fact:
+    pqc_verify_ssh_probe_note: >-
+      local ssh client {{ pqc_verify_ssh_ver }} <9.9 cannot express
+      -oKexAlgorithms=mlkem768x25519-sha256 (Bad SSH2 KexAlgorithms) —
+      surface is unmeasured client-side; corroborate via server-side
+      sshd -T evidence or a pkgsrc/ports openssh client.
+  when: not (pqc_verify_ssh_ver | default('0') is version('9.9', '>='))
+  tags: [verify]
+
+- name: nmap corroboration (opt-in)
+  ansible.builtin.shell: >-
+    nmap --script ssh2-enum-algos -p {{ pqc_verify_ssh_port }} {{ pqc_verify_ssh_target }} 2>/dev/null |
+    grep -iE 'mlkem|sntrup|curve25519|kex' | head -10 || true
+  register: pqc_verify_nmap
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when:
+    - pqc_verify_use_nmap | bool
+    - "'nmap' in (pqc_verify_tools | default(''))"
+  tags: [verify]
+
+- name: Classify SSH surface
+  vars:
+    probe_out: "{{ (pqc_verify_ssh_probe.stdout | default('')) if pqc_verify_ssh_probe is defined else '' }}"
+    kex_line: "{{ pqc_verify_ssh_server.results[1].stdout | default('') }}"
+    caps: "{{ pqc_verify_ssh_server.results[0].stdout | default('') }}"
+    neg: "{{ probe_out | regex_search('kex: algorithm: *([^\\n ]+)') | default('') | regex_search('[a-z0-9@._-]+') | default('') }}"
+  ansible.builtin.set_fact:
+    pqc_verify_findings: "{{ pqc_verify_findings | default([]) + [{ 'name': 'ssh:' ~ pqc_verify_ssh_target ~ ':' ~ (pqc_verify_ssh_port | string), 'category': 'ssh',
+      'algorithm': neg | default('') if (probe_out | length > 0) else (kex_line | regex_search('kexalgorithms +([^\\n]+)') | default('') | regex_search('[a-z0-9@.,_-]+')),
+      'classification': 'unmeasured' if (probe_out | length == 0 and kex_line | length == 0 and caps | length == 0) else 'hybrid' if ('mlkem768x25519' in (neg + kex_line
+      + caps) or 'sntrup' in (neg + kex_line + caps)) else 'classical-only', 'nistQuantumSecurityLevel': 192 if 'mlkem768x25519' in (neg + kex_line) else 128 if
+      'sntrup' in (neg + kex_line) else 0, 'non_nist': 'sntrup' in (neg + kex_line) and 'mlkem' not in (neg + kex_line), 'evidence': (probe_out | truncate(300))
+      ~ ' | ' ~ kex_line | truncate(150), 'floor_met': ('mlkem768x25519' in (neg + kex_line + caps)) or ('sntrup' in (neg + kex_line + caps)), 'remediation': ''
+      if ('mlkem' in (neg + kex_line + caps) or 'sntrup' in (neg + kex_line + caps)) else pqc_verify_ssh_probe_note | default('upgrade OpenSSH >=10.0 or probe
+      via pkgsrc client')}] }}"
+  tags: [verify]

@@ -1,0 +1,78 @@
+---
+# Verify orchestration — read-only probes; reports are the only writes.
+
+- name: Gate check
+  when:
+    - pqc_enabled | bool
+    - pqc_verify_enabled | bool
+  block:
+    - name: Load floors
+      ansible.builtin.include_vars: floors.yml
+      tags: [verify]
+
+    - name: Toolchain capability probe
+      ansible.builtin.shell: "{{ item }}"
+      loop:
+        - "openssl version 2>/dev/null || true"
+        - "openssl list -providers 2>/dev/null || true"
+        - "openssl list -tls-groups 2>/dev/null | head -5 || true"
+        - "ssh -V 2>&1 || true"
+        - "command -v testssl.sh testssl nmap swanctl ipsec wg rp ss 2>/dev/null || true"
+      register: pqc_verify_toolchain
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      tags: [verify]
+
+    - name: Derive probe capabilities
+      ansible.builtin.set_fact:
+        pqc_verify_openssl_ver: "{{ pqc_verify_toolchain.results[0].stdout | regex_search('\\d+\\.\\d+\\.\\d+\\w*') | default('0.0.0', true) }}"
+        pqc_verify_has_oqs: "{{ 'oqsprovider' in (pqc_verify_toolchain.results[1].stdout | default('')) }}"
+        pqc_verify_tls_groups_ok: "{{ pqc_verify_toolchain.results[0].stdout | regex_search('\\d+\\.\\d+\\.\\d+') | default('0.0.0', true) is version('3.5', '>=')
+          }}"
+        pqc_verify_ssh_ver: "{{ pqc_verify_toolchain.results[3].stdout | regex_search('OpenSSH_[0-9.]+') | default('') | regex_search('[0-9.]+') | default('0') }}"
+        pqc_verify_tools: "{{ pqc_verify_toolchain.results[4].stdout | default('') }}"
+      tags: [verify]
+
+    - name: Effective probe group
+      ansible.builtin.set_fact:
+        pqc_verify_group_eff: >-
+          {{ pqc_verify_tls_group if pqc_verify_tls_group | length > 0
+             else 'x25519_mlkem768' if (pqc_verify_has_oqs | bool and not pqc_verify_tls_groups_ok | bool)
+             else 'X25519MLKEM768' }}
+        pqc_verify_client_can_pq: "{{ pqc_verify_tls_groups_ok | bool or pqc_verify_has_oqs | bool }}"
+      tags: [verify]
+
+    - name: TLS surface assertions
+      ansible.builtin.include_tasks: tls.yml
+      tags: [verify]
+
+    - name: SSH surface assertions
+      ansible.builtin.include_tasks: ssh.yml
+      tags: [verify]
+
+    - name: VPN surface assertions
+      ansible.builtin.include_tasks: vpn.yml
+      tags: [verify]
+
+    - name: Package floor assertions
+      ansible.builtin.include_tasks: packages.yml
+      tags: [verify]
+
+    - name: Effective-config corroboration
+      ansible.builtin.include_tasks: effective_config.yml
+      tags: [verify]
+
+    - name: Negative tests (opt-in non-disruption proofs)
+      ansible.builtin.include_tasks: negative_tests.yml
+      tags: [verify]
+      when: pqc_verify_negative_tests | bool
+
+    - name: Consolidated report + gates
+      ansible.builtin.include_tasks: report.yml
+      tags: [verify]
+
+- name: Disabled notice
+  ansible.builtin.debug:
+    msg: "verify role skipped: pqc_enabled/pqc_verify_enabled is false."
+  when: not (pqc_enabled | bool and pqc_verify_enabled | bool)

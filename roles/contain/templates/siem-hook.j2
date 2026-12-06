@@ -1,0 +1,23 @@
+#!/bin/sh
+# fluxcapacitor.pqc SIEM hook — INTEGRATION STUB.
+# Tails {{ pqc_contain_report_dir }} detection reports, converts
+# findings to newline-delimited JSON events
+# (timestamp, host, service, check, severity, detail), writes them to
+# syslog facility local4/security, and optionally POSTs to a webhook.
+# Wire into a real pipeline before production use; never required.
+set -u
+REPORT_DIR=${PQC_SIEM_REPORT_DIR:-{{ pqc_contain_report_dir }}}
+WEBHOOK="${PQC_SIEM_WEBHOOK:-{{ pqc_contain_siem_webhook }}}"
+TAG=pqc-siem
+FACILITY=${PQC_SIEM_FACILITY:-local4}
+for f in "$REPORT_DIR"/*-weakcrypto.json; do
+  [ -f "$f" ] || continue
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    logger -t "$TAG" -p "${FACILITY}.info" "$line" 2>/dev/null || true
+    if [ -n "$WEBHOOK" ] && command -v curl >/dev/null 2>&1; then
+      curl -fsS -m 10 -H 'Content-Type: application/json' -d "$line" "$WEBHOOK" >/dev/null 2>&1 || true
+    fi
+  done < "$f"
+done
+exit 0

@@ -1,0 +1,83 @@
+---
+# TLS assertions — negotiated group parse, never config contents.
+# Groups: hybrid set / pure set per requirement 1a. Unreachable or
+# inexpressible → unmeasured, NEVER classical-only.
+
+- name: Auto-detect TLS listeners when no endpoints given
+  ansible.builtin.command: >-
+    sh -c '(ss -tln 2>/dev/null || netstat -tln 2>/dev/null) |
+    grep -oE ":[0-9]+" | tr -d ":" | sort -un |
+    grep -E "^(443|465|587|636|853|989|990|993|995|8443)$" | head -20 || true'
+  register: pqc_verify_listeners
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_verify_tls_endpoints | length == 0
+
+- name: Build endpoint list
+  ansible.builtin.set_fact:
+    pqc_verify_eps: >-
+      {{ pqc_verify_tls_endpoints if pqc_verify_tls_endpoints | length > 0
+         else pqc_verify_listeners.stdout_lines | default([])
+         | map('regex_replace', '^', 'localhost:') | list }}
+  tags: [verify]
+
+- name: Probe each endpoint with the effective PQ group
+  vars:
+    ep_host: "{{ item | regex_replace(':.*', '') }}"
+    ep_port: "{{ item | regex_replace('.*:', '') }}"
+    ep_starttls: "{{ ' -starttls smtp' if ep_port == '587' else '' }}"
+  ansible.builtin.command: >-
+    sh -c 'printf "" | openssl s_client -groups {{ pqc_verify_group_eff }} -tls1_3
+    {{ "-servername " ~ ep_host }} -connect {{ item }}{{ ep_starttls }}
+    -brief </dev/null 2>&1 | head -20 || true'
+  register: pqc_verify_tls_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  loop: "{{ pqc_verify_eps | default([]) }}"
+  loop_control:
+    label: "{{ item }}"
+  tags: [verify]
+
+- name: Classify each probe
+  vars:
+    out: "{{ item.stdout | default('') }}"
+    grp: "{{ (out | regex_search('Negotiated TLS1\\.3 group: *([^, \\n]+)') | default('') or (out | regex_search('Server Temp Key: *([^, \\n]+)') | default('')))
+      | regex_search('[A-Za-z0-9_]+') | default('') }}"
+    hybrid_groups: "x25519mlkem768|secp256r1mlkem768|secp384r1mlkem1024|x25519_mlkem768|p256_mlkem768|p384_mlkem1024|x448_mlkem768"
+    pure_groups: "mlkem512|mlkem768|mlkem1024|ml-kem-512|ml-kem-768|ml-kem-1024"
+  ansible.builtin.set_fact:
+    pqc_verify_findings: "{{ pqc_verify_findings | default([]) + [{ 'name': item.item, 'category': 'tls', 'algorithm': grp | default(''), 'classification': 'unmeasured'
+      if (out | length == 0 or out is search('(?i)unable to set group|cannot be set|invalid argument|no groups|errno|refused|timed out|unexpected')) else 'hybrid'
+      if (grp | lower | regex_search(hybrid_groups)) else 'pq-ready' if (grp | lower | regex_search('^' ~ pure_groups ~ '$')) else 'classical-only', 'nistQuantumSecurityLevel':
+      0 if (out | length == 0 or not (grp | lower | regex_search('mlkem|ml-kem'))) else 256 if (grp | lower | regex_search('1024')) else 192 if (grp | lower | regex_search('768'))
+      else 128, 'non_nist': false, 'evidence': out | truncate(400), 'floor_met': (grp | lower | regex_search('mlkem|ml-kem')) | bool, 'remediation': '' if (grp |
+      lower | regex_search('mlkem|ml-kem')) else 'local client lacks ML-KEM groups' if (out | default('') is search('(?i)unable to set group')) else 'endpoint unreachable'
+      if out | length == 0 else 'enable hybrid TLS group (see roles/tls)'}] }}"
+  loop: "{{ pqc_verify_tls_probe.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item is defined
+  tags: [verify]
+
+- name: testssl.sh augmentation (auto/always)
+  ansible.builtin.shell: >-
+    testssl.sh --jsonfile-pretty /tmp/testssl-pqc.json --quiet -q
+    {{ pqc_verify_eps[0] | default('localhost:443') }} 2>/dev/null || true
+  register: pqc_verify_testssl
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when:
+    - pqc_verify_eps | default([]) | length > 0
+    - "'testssl' in (pqc_verify_tools | default('')) and pqc_verify_use_testssl != 'never'"
+  tags: [verify]
+
+- name: Merge testssl findings (missing-KEM flags)
+  ansible.builtin.set_fact:
+    pqc_verify_findings: "{{ pqc_verify_findings | default([]) + [{ 'name': 'testssl-' ~ (pqc_verify_eps[0] | default('none')), 'category': 'tls', 'algorithm': '',
+      'classification': 'unmeasured', 'nistQuantumSecurityLevel': 0, 'non_nist': false, 'evidence': 'testssl.sh output merged at /tmp/testssl-pqc.json', 'floor_met':
+      false, 'remediation': 'inspect testssl JSON for missing-KEM flags'}] }}"
+  when: pqc_verify_testssl.stdout | default('') | length > 0
+  tags: [verify]

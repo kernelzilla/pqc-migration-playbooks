@@ -1,0 +1,18 @@
+---
+# Version floors (digest §5/§6) keyed by component; platform roles may
+# extend these via their own vars files.
+pqc_verify_floors:
+  openssl_native: "3.5.0" # native ML-KEM/ML-DSA
+  openssl_provider_min: "3.0.0" # provider-loadable (oqsprovider path)
+  openssl_list_sig_min: "3.4.0" # -signature-algorithms list option
+  openssh_mlkem_capable: "9.9" # mlkem768x25519 supported
+  openssh_mlkem_default: "10.0" # mlkem default KEX
+  openssh_composite_sig: "10.6" # ssh-mldsa44-ed25519 default
+  strongswan_rfc9370: "6.0.0"
+  strongswan_openssl_backend: "6.0.2"
+  libreswan_rfc9370: "5.4"
+  nss_for_libreswan: "3.118.1"
+  liboqs: "0.16.0"
+  oqsprovider: "0.12.0"
+  oqsprovider_netbsd: "0.10.0"
+  testssl: "3.2.3" # missing-KEM flags

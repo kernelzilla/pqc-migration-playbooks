@@ -1,0 +1,26 @@
+---
+# SIEM integration stub — newline-delimited JSON events to syslog
+# local4/security + optional webhook POST. Never required for success.
+
+- name: Ensure libexec directory for SIEM hook
+  ansible.builtin.file:
+    path: /usr/local/libexec
+    state: directory
+    mode: "0755"
+
+- name: Drop SIEM hook stub
+  ansible.builtin.template:
+    src: siem-hook.j2
+    dest: /usr/local/libexec/pqc-siem-hook.sh
+    mode: "0755"
+    owner: "{{ pqc_contain_report_owner }}"
+    backup: true
+
+- name: Wire hook into scan path note
+  ansible.builtin.debug:
+    msg: >-
+      SIEM stub at /usr/local/libexec/pqc-siem-hook.sh tails
+      {{ pqc_contain_report_dir }} findings, emits NDJSON events to
+      syslog local4/security{{ ' and POSTs to ' ~ pqc_contain_siem_webhook if pqc_contain_siem_webhook | length > 0 else '' }}.
+      Integration stub only — wire it into a real pipeline per
+      docs/containment.md.

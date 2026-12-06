@@ -1,0 +1,74 @@
+---
+# Opt-in segmentation — additive deny-by-default-narrowing rules ONLY.
+# Never flushes or replaces existing policy. Each rule tagged
+# pqc-contain:<service> for rollback identification.
+# "Segmentation is compensation, not cure" — docs say so explicitly.
+
+- name: Segmentation enabled warning
+  ansible.builtin.debug:
+    msg: >-
+      pqc_contain_segment=true — scoping non-PQ listeners to
+      {{ pqc_contain_allowed_sources | join(', ') }}.
+      This is COMPENSATION, NOT CURE; phase-out dates
+      (2030-12-31 / 2031-12-31) still govern each exception.
+  tags: [contain]
+
+- name: firewalld rich rules (Linux firewalld hosts)
+  ansible.builtin.shell: >-
+    firewall-cmd --permanent --new-zone={{ pqc_contain_rule_prefix }} 2>/dev/null || true
+  register: pqc_contain_fw_zone
+  changed_when: true
+  failed_when: false
+  when:
+    - ansible_service_mgr == 'systemd'
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  tags: [contain]
+
+- name: nftables chain + rules (native, additive)
+  vars:
+    svc_port: "{{ item.port | default('') | regex_replace('/.*', '') }}"
+  ansible.builtin.shell: >-
+    nft add rule inet filter input tcp dport {{ svc_port }}
+    ip saddr != { {{ pqc_contain_allowed_sources | join(', ') }} }
+    counter drop comment "{{ pqc_contain_rule_prefix }}:{{ item.service | default(item.product) }}"
+  changed_when: true
+  failed_when: false
+  when:
+    - ansible_os_family in ['Debian', 'RedHat', 'Suse']
+    - item.port | default('') is search('tcp|^[0-9]+$')
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  loop: "{{ pqc_contain_findings_eff | default([]) }}"
+  loop_control:
+    label: "{{ item.service | default(item.product) }}"
+  tags: [contain]
+
+- name: pf anchor (FreeBSD/NetBSD) — additive anchor block
+  ansible.builtin.blockinfile:
+    path: /etc/pf.conf
+    marker: "# {mark} {{ pqc_contain_rule_prefix }}:{{ item.service | default(item.product) }}"
+    block: |
+      # pqc-contain segmentation — compensation, not cure
+      block drop in proto tcp to port {{ item.port | regex_replace('/.*', '') }}
+      pass in proto tcp from { {{ pqc_contain_allowed_sources | join(', ') }} } to port {{ item.port | regex_replace('/.*', '') }}
+    backup: true
+  when:
+    - ansible_distribution in ['FreeBSD', 'NetBSD']
+    - item.port | default('') | length > 0
+    - not (pqc_dry_run | bool)
+  loop: "{{ pqc_contain_findings_eff | default([]) }}"
+  loop_control:
+    label: "{{ item.service | default(item.product) }}"
+  notify: Reload pf
+  tags: [contain]
+
+- name: Record applied segmentation
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{ 'surface': 'segmentation', 'classification': 'contained', 'service': item.service | default(item.product),
+      'reason': 'listener scoped to ' ~ (pqc_contain_allowed_sources | join(', ')) ~ ' — compensation, not cure', 'rule_tag': pqc_contain_rule_prefix ~ ':' ~ (item.service
+      | default(item.product))}] }}"
+  loop: "{{ pqc_contain_findings_eff | default([]) }}"
+  loop_control:
+    label: "{{ item.service | default(item.product) }}"
+  tags: [contain]

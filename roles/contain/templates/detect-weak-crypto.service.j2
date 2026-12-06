@@ -1,0 +1,8 @@
+[Unit]
+Description=PQC weak-crypto detection scan (fluxcapacitor.pqc)
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart={{ pqc_contain_script_path }} --targets-file {{ pqc_contain_report_dir }}/targets.txt --out-dir {{ pqc_contain_report_dir }}
+Nice=19

@@ -1,0 +1,58 @@
+---
+# Rollback — remove scheduled tasks, segmentation rules (tagged
+# pqc-contain:<service>), the SIEM stub, and the installed script.
+# Exception records are retained (documents, not state).
+
+- name: Remove timer + service units
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/detect-weak-crypto.timer
+    - /etc/systemd/system/detect-weak-crypto.service
+  notify: Reload systemd
+  when: ansible_service_mgr == 'systemd'
+
+- name: Remove cron entry
+  ansible.builtin.cron:
+    name: "pqc-weak-crypto-scan"
+    state: absent
+    user: "{{ pqc_contain_report_owner }}"
+  when: ansible_service_mgr != 'systemd'
+
+- name: Remove installed script + SIEM stub
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ pqc_contain_script_path }}"
+    - /usr/local/libexec/pqc-siem-hook.sh
+
+- name: Remove nftables pqc-contain rules (tagged comment rules only)
+  ansible.builtin.command: >-
+    sh -c 'nft -a list ruleset 2>/dev/null | grep "{{ pqc_contain_rule_prefix }}:" |
+    awk "{print \$NF}" | while read h; do nft delete rule inet filter input handle $h; done || true'
+  changed_when: true
+  failed_when: false
+  when:
+    - pqc_contain_segment | bool
+    - ansible_os_family in ['Debian', 'RedHat', 'Suse']
+
+- name: Remove pf anchor blocks
+  ansible.builtin.blockinfile:
+    path: /etc/pf.conf
+    marker: "# {mark} {{ pqc_contain_rule_prefix }}:{{ item.service | default(item.product) }}"
+    state: absent
+    backup: true
+  loop: "{{ pqc_contain_findings_eff | default([]) }}"
+  when:
+    - pqc_contain_segment | bool
+    - ansible_distribution in ['FreeBSD', 'NetBSD']
+  notify: Reload pf
+
+- name: Report rollback scope
+  ansible.builtin.debug:
+    msg: >-
+      Containment rollback: scheduled tasks, script, SIEM stub, and any
+      {{ pqc_contain_rule_prefix }}:* rules removed. Exception records in
+      {{ pqc_contain_exceptions_dir }} are documents — retained by design.
