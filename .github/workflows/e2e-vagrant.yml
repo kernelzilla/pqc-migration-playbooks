@@ -1,0 +1,98 @@
+---
+# e2e-vagrant.yml — real-VM end-to-end runs of playbooks/site.yml.
+#
+# workflow_dispatch ONLY. This pipeline needs a self-hosted runner
+# with libvirt/KVM + vagrant + vagrant-libvirt — GitHub-hosted runners
+# cannot run it (no nested virtualization for libvirt).
+#
+# Required runner labels: [self-hosted, libvirt]
+# Full setup guide: .github/RUNNERS.md ; harness docs: tests/vagrant/README.md
+#
+# One matrix leg per VM in tests/vagrant/machines/ — 7 test targets.
+# (machines/netbsd10-build is disposable box-build state, not a test
+# target, and is intentionally excluded.)
+
+name: e2e-vagrant
+on:
+  workflow_dispatch:
+    inputs:
+      extra_args:
+        description: "extra ansible-playbook args, e.g. '--tags ssh' or '--check --diff'"
+        required: false
+        default: ""
+      keep_vms:
+        description: "keep VMs running after the leg finishes (debugging)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    runs-on: [self-hosted, libvirt]
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      # Each VM is 2 vCPU / 2 GB. Keep fan-out inside runner RAM;
+      # .github/RUNNERS.md covers sizing for fully parallel runs.
+      max-parallel: 4
+      matrix:
+        machine:
+          - ubuntu2404
+          - debian13
+          - el9
+          - suse156
+          - freebsd14
+          - netbsd9
+          - netbsd10
+    env:
+      MACHINE: ${{ matrix.machine }}
+      EXTRA_ARGS: ${{ inputs.extra_args }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      # run-site.sh execs ../../.venv/bin/ansible-playbook — the venv
+      # path is part of the harness contract, so recreate it here.
+      - name: controller venv + ansible
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r requirements-dev.txt
+          .venv/bin/ansible-galaxy collection install -r requirements.yml -p "${HOME}/.ansible/collections"
+
+      # FreeBSD/NetBSD/SUSE guests need a newer interpreter installed
+      # before ansible can talk to them — bootstrap-interpreters.sh
+      # knows the per-OS package (pkg/python3, pkgin/python312,
+      # zypper/python311). run-site.sh calls it too, but it needs the
+      # VM already up; the explicit up here makes the sequence linear.
+      - name: vagrant up (pre-bootstrap)
+        working-directory: tests/vagrant/machines/${{ matrix.machine }}
+        run: vagrant up
+      - name: bootstrap interpreter
+        run: tests/vagrant/bootstrap-interpreters.sh "${{ matrix.machine }}"
+
+      # Full real run — NOT --check. gen-inventory.sh rebuilds
+      # inventory.ini atomically so parallel legs can't clobber it.
+      - name: run site.yml against VM
+        run: tests/vagrant/run-site.sh "$MACHINE" $EXTRA_ARGS
+
+      # site.yml fetches reports to reports/conversion/conversion-<host>-<ts>.json
+      - name: upload conversion report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: conversion-report-${{ matrix.machine }}
+          path: reports/conversion/conversion-${{ matrix.machine }}-*.json
+          if-no-files-found: warn
+
+      # Self-hosted runners keep state — don't leave VMs running across
+      # dispatch runs unless the operator asked for it.
+      - name: destroy VM
+        if: always() && inputs.keep_vms == false
+        working-directory: tests/vagrant/machines/${{ matrix.machine }}
+        run: vagrant destroy -f

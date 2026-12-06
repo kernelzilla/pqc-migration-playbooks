@@ -1,0 +1,71 @@
+---
+# release.yml — tag-driven collection release.
+#
+# Trigger: push a tag matching v* (e.g. v0.1.0). The tag version must
+# equal the `version:` field in the collection galaxy.yml — the build
+# fails fast otherwise.
+#
+# Galaxy publish requires a repo/environment secret named
+# ANSIBLE_GALAXY_API_KEY (a Galaxy API key from
+# https://galaxy.ansible.com/ui/token). Secrets can't be referenced in
+# step `if:` directly, so the key is mapped to a job env var and the
+# publish step is skipped with a warning when unset — the GitHub
+# Release + tarball still ship in that case.
+
+name: release
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write # gh release create
+
+env:
+  ANSIBLE_GALAXY_API_KEY: ${{ secrets.ANSIBLE_GALAXY_API_KEY }}
+  COLLECTION_DIR: collections/ansible_collections/kernelzilla/pqc
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: install toolchain
+        run: pip install -r requirements-dev.txt
+
+      - name: tag must match galaxy.yml version
+        working-directory: ${{ env.COLLECTION_DIR }}
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          galaxy="$(awk '$1 == "version:" {print $2; exit}' galaxy.yml)"
+          echo "tag=$tag galaxy.yml=$galaxy"
+          if [ "$tag" != "$galaxy" ]; then
+            echo "::error::tag v$tag != galaxy.yml version $galaxy — bump galaxy.yml and re-tag"
+            exit 1
+          fi
+
+      - name: build collection tarball
+        working-directory: ${{ env.COLLECTION_DIR }}
+        run: ansible-galaxy collection build --output-path "${GITHUB_WORKSPACE}/dist"
+
+      - name: publish to Ansible Galaxy
+        if: env.ANSIBLE_GALAXY_API_KEY != ''
+        run: ansible-galaxy collection publish dist/kernelzilla-pqc-*.tar.gz --api-key "$ANSIBLE_GALAXY_API_KEY"
+
+      - name: galaxy publish skipped
+        if: env.ANSIBLE_GALAXY_API_KEY == ''
+        run: echo "::warning::ANSIBLE_GALAXY_API_KEY not set — skipping Galaxy publish (see docs/ci.md)"
+
+      - name: github release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME"
+          dist/kernelzilla-pqc-*.tar.gz
+          --title "kernelzilla.pqc $GITHUB_REF_NAME"
+          --generate-notes

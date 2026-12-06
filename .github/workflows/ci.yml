@@ -1,0 +1,133 @@
+---
+# ci.yml — required gate on every push/PR.
+# Consolidates the former lint.yml / sanity.yml / smoke.yml stub
+# workflows and adds a unit job (hashFiles-gated pytest). Molecule has its
+# own workflow (molecule.yml); real-VM coverage is e2e-vagrant.yml.
+#
+# Local equivalents (see CONTRIBUTING.md → "Required checks before PR"):
+#   yamllint . ; ansible-lint
+#   cd collections/ansible_collections/kernelzilla/pqc && ansible-test sanity --requirements
+#   ansible-playbook -i inventory/localhost playbooks/site.yml --check --diff
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+
+env:
+  COLLECTION_DIR: collections/ansible_collections/kernelzilla/pqc
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: install pinned toolchain
+        run: pip install -r requirements-dev.txt
+      - run: yamllint .
+      - run: ansible-lint
+      # Standalone entry points not covered by the site.yml smoke —
+      # catches syntax errors in rarely-run playbooks cheaply.
+      - name: syntax-check every playbook
+        run: |
+          for p in playbooks/*.yml; do
+            ansible-playbook --syntax-check "$p"
+          done
+
+  scripts:
+    # POSIX-shell contract for scripts/*.sh — audit-weak-keys.sh and the
+    # verify/audit helpers run on hosts without ansible; a syntax or
+    # quoting break there is invisible to ansible-lint.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install shellcheck
+        run: command -v shellcheck >/dev/null || sudo apt-get install -y shellcheck
+      - name: POSIX syntax check
+        run: for s in scripts/*.sh tests/vagrant/*.sh; do sh -n "$s"; done
+      - name: shellcheck (warning+)
+        run: shellcheck -x -S warning scripts/*.sh tests/vagrant/*.sh
+
+  sanity:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      # requirements-dev.txt resolves per-interpreter via env markers:
+      # ansible-core 2.21.x on py3.12, 2.16.x on py3.10 (ansible-core
+      # >=2.18 dropped Python <3.12). Both satisfy the collection's
+      # meta/runtime.yml floor of requires_ansible >=2.16.
+      - name: install toolchain
+        run: pip install -r requirements-dev.txt
+      # ansible-test runs every sanity test applicable to the matrix
+      # interpreter; tests for absent interpreters are skipped, so the
+      # 3.10/3.12 legs each validate compile/import on their own python.
+      - name: ansible-test sanity
+        working-directory: ${{ env.COLLECTION_DIR }}
+        run: ansible-test sanity --requirements
+
+  unit:
+    # Pytest steps are gated on hashFiles so the job notices-and-passes
+    # if no unit-test tree exists rather than failing on an absent
+    # directory. Covered automatically: repo-root tests/unit/ (present:
+    # tls daemon-wiring contract) and the collection's own
+    # tests/unit/ once one lands.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: hashFiles('tests/unit/**/*.py', 'collections/ansible_collections/kernelzilla/pqc/tests/unit/**/*.py') != ''
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: pytest tests/unit
+        if: hashFiles('tests/unit/**/*.py', 'collections/ansible_collections/kernelzilla/pqc/tests/unit/**/*.py') != ''
+        run: |
+          pip install -r requirements-dev.txt
+          targets=""
+          for d in tests/unit "$COLLECTION_DIR/tests/unit"; do
+            if [ -d "$d" ]; then
+              targets="$targets $d"
+            fi
+          done
+          python -m pytest $targets -v
+      - name: dormant notice
+        if: hashFiles('tests/unit/**/*.py', 'collections/ansible_collections/kernelzilla/pqc/tests/unit/**/*.py') == ''
+        run: echo "::notice::no tests/unit tree yet — unit job dormant"
+
+  smoke:
+    # Same gate AGENTS.md/environment.yaml prescribe locally. Check mode
+    # exercises every phase's detection paths against the runner's
+    # Ubuntu facts; pqc_dry_run propagates as detect/report so nothing
+    # is changed. community.general is needed by platform_suse; the
+    # localhost path resolves platform_debian, but install the declared
+    # requirements so the gate matches a real operator pre-flight.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: install toolchain
+        run: pip install -r requirements-dev.txt
+      - name: install collection dependencies
+        run: ansible-galaxy collection install -r requirements.yml -p "${HOME}/.ansible/collections"
+      - name: site.yml check-mode smoke gate
+        run: ansible-playbook -i inventory/localhost playbooks/site.yml --check --diff
