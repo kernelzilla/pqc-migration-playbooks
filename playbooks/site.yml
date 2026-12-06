@@ -1,0 +1,463 @@
+---
+# fluxcapacitor.pqc — master conversion pipeline.
+# Order: preflight → inventory → policy → tls → ssh → vpn → pki →
+# verify → contain+report. Batch controls per play; --tags selects
+# phases; pqc_dry_run propagates as detect/report mode.
+#
+# Smoke gate: ansible-playbook -i inventory/localhost playbooks/site.yml --check --diff
+
+# ----------------------------------------------------------------
+# Phase 0 — preflight (full parallelism, always runs)
+# ----------------------------------------------------------------
+- name: Phase 0 — preflight
+  hosts: "{{ pqc_target_group | default('all') }}"
+  gather_facts: true
+  tags: [always, preflight]
+  vars:
+    pqc_support_matrix:
+      Ubuntu: ["24.04", "26.04"]
+      Debian: ["12", "13", "14"]
+      RedHat: ["9", "10"]
+      AlmaLinux: ["9", "10"]
+      RockyLinux: ["9", "10"]
+      OracleLinux: ["9", "10"]
+      CentOS: ["9", "10"]
+      SLES: ["15", "16"]
+      openSUSE Leap: ["15", "16"]
+      openSUSE Tumbleweed: ["all"]
+      FreeBSD: ["14", "15"]
+      NetBSD: ["10", "11"]
+  tasks:
+    - name: Detect available roles on controller
+      delegate_to: localhost
+      become: false
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/../roles/{{ item }}"
+      loop:
+        - inventory
+        - tls
+        - ssh
+        - vpn
+        - pki
+        - platform_rhel
+        - platform_debian
+        - platform_suse
+        - platform_freebsd
+        - platform_netbsd
+        - verify
+        - contain
+      register: pqc_role_stat
+      run_once: true
+
+    - name: Build role-availability fact
+      ansible.builtin.set_fact:
+        pqc_roles_available: "{{ pqc_roles_available | default({}) | combine({item.item: item.stat.exists}) }}"
+      loop: "{{ pqc_role_stat.results }}"
+      when: pqc_role_stat is defined
+
+    - name: Compute effective dry-run flag
+      ansible.builtin.set_fact:
+        pqc_dry_run_eff: "{{ pqc_dry_run | default(false) | bool or ansible_check_mode | bool }}"
+      tags: [always, preflight]
+
+    - name: Assert support matrix membership
+      ansible.builtin.fail:
+        msg: >-
+          {{ inventory_hostname }}: {{ ansible_distribution }}
+          {{ ansible_distribution_version }} is outside the support
+          matrix — see docs/pqc-research-digest.md §6. Set
+          pqc_strict=false to warn instead, or exclude the host.
+      when:
+        - pqc_strict | default(false) | bool
+        - ansible_distribution not in pqc_support_matrix or (pqc_support_matrix[ansible_distribution] != ['all'] and ansible_distribution_major_version not in
+          pqc_support_matrix[ansible_distribution] and ansible_distribution_version not in pqc_support_matrix[ansible_distribution])
+      tags: [always, preflight]
+
+    - name: Warn on unsupported host (non-strict)
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: {{ ansible_distribution }} {{ ansible_distribution_version }}
+          outside support matrix — phases will skip-with-warning.
+      when:
+        - not (pqc_strict | default(false) | bool)
+        - ansible_distribution not in pqc_support_matrix or (pqc_support_matrix[ansible_distribution] != ['all'] and ansible_distribution_major_version not in
+          pqc_support_matrix[ansible_distribution] and ansible_distribution_version not in pqc_support_matrix[ansible_distribution])
+      tags: [always, preflight]
+
+    - name: Assert profile and enabled-var types
+      ansible.builtin.assert:
+        that:
+          - pqc_profile | default('hybrid') in ['hybrid', 'pure', 'cnsa2']
+          - (pqc_enabled | default(true)) is sameas true or (pqc_enabled | default(true)) is sameas false
+        fail_msg: "pqc_profile must be hybrid|pure|cnsa2; pqc_*_enabled vars must be booleans"
+      tags: [always, preflight]
+
+    - name: Assert become where required
+      ansible.builtin.assert:
+        that: ansible_become | default(false) | bool or ansible_user_id | default('') == '0'
+        fail_msg: >-
+          {{ inventory_hostname }}: phases need root (become or root
+          connection) unless every phase is disabled.
+      when: pqc_enabled | default(true) | bool
+      ignore_errors: true
+      tags: [always, preflight]
+
+    - name: Dry-run / check-mode notice
+      ansible.builtin.debug:
+        msg: >-
+          mode=dry_run — roles run in detect/report mode
+          (pqc_dry_run={{ pqc_dry_run | default(false) | bool }},
+          check_mode={{ ansible_check_mode }}); zero changes will be made.
+      when: pqc_dry_run | default(false) | bool or ansible_check_mode | bool
+      tags: [always, preflight]
+
+    - name: Register preflight
+      ansible.builtin.set_fact:
+        pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'preflight': {'status': 'applied', 'profile': pqc_profile | default('hybrid'), 'mode':
+          'dry_run' if (pqc_dry_run | default(false) | bool or ansible_check_mode) else 'apply', 'roles_available': pqc_roles_available | default({})}}) }}"
+
+# ----------------------------------------------------------------
+# Phase 1 — inventory (read-only probes; full parallelism)
+# ----------------------------------------------------------------
+- name: Phase 1 — inventory
+  hosts: "{{ pqc_target_group | default('all') }}"
+  gather_facts: true
+  serial: "{{ pqc_batch_size | default('30%') }}"
+  max_fail_percentage: "{{ pqc_max_fail_percentage | default(0) }}"
+  tags: [inventory]
+  tasks:
+    - name: Run inventory role
+      ansible.builtin.include_role:
+        name: inventory
+      vars:
+        pqc_dry_run: "{{ pqc_dry_run_eff | default(false) }}"
+      when:
+        - pqc_enabled | default(true) | bool
+        - pqc_inventory_enabled | default(true) | bool
+        - pqc_roles_available.inventory | default(true)
+      tags: [inventory]
+
+    - name: Missing role warning
+      ansible.builtin.fail:
+        msg: "role 'inventory' missing and pqc_strict=true"
+      when:
+        - pqc_strict | default(false) | bool
+        - not (pqc_roles_available.inventory | default(true))
+      tags: [inventory]
+
+    - name: Register skipped/absent
+      ansible.builtin.set_fact:
+        pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'inventory': {'status': 'skipped' if (pqc_roles_available.inventory | default(true)) else
+          'not_present'}}) }}"
+      when:
+        - not (pqc_enabled | default(true) | bool)
+        - or not (pqc_inventory_enabled | default(true) | bool)
+        - or not (pqc_roles_available.inventory | default(true))
+      tags: [inventory]
+
+# ----------------------------------------------------------------
+# Phase 2 — policy (platform roles; dispatch on OS family)
+# ----------------------------------------------------------------
+- name: Phase 2 — platform policy
+  hosts: "{{ pqc_target_group | default('all') }}"
+  gather_facts: true
+  serial: "{{ pqc_batch_size | default('30%') }}"
+  max_fail_percentage: "{{ pqc_max_fail_percentage | default(0) }}"
+  tags: [policy]
+  vars:
+    pqc_platform_role_map:
+      RedHat: platform_rhel
+      Debian: platform_debian
+      Suse: platform_suse
+    pqc_platform_dist_map:
+      FreeBSD: platform_freebsd
+      NetBSD: platform_netbsd
+  tasks:
+    - name: Resolve platform role
+      ansible.builtin.set_fact:
+        pqc_platform_role: "{{ pqc_platform_dist_map.get(ansible_distribution, pqc_platform_role_map.get(ansible_os_family, '')) }}"
+      tags: [policy]
+
+    - name: Warn when OS unmapped
+      ansible.builtin.fail:
+        msg: "no platform role maps {{ ansible_distribution }}/{{ ansible_os_family }} and pqc_strict=true"
+      when:
+        - pqc_strict | default(false) | bool
+        - pqc_platform_role | length == 0
+      tags: [policy]
+
+    - name: Warn when OS unmapped (non-strict)
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: no platform role for {{ ansible_distribution }} — policy skipped."
+      when: pqc_platform_role | length == 0
+      tags: [policy]
+
+    - name: Run platform role
+      ansible.builtin.include_role:
+        name: "{{ pqc_platform_role }}"
+      vars:
+        pqc_dry_run: "{{ pqc_dry_run_eff | default(false) }}"
+      when:
+        - pqc_enabled | default(true) | bool
+        - pqc_policy_enabled | default(true) | bool
+        - pqc_platform_role | length > 0
+        - pqc_roles_available[pqc_platform_role] | default(true)
+      tags: [policy]
+
+    - name: Register skipped/absent
+      ansible.builtin.set_fact:
+        pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'policy': {'status': 'skipped' if (pqc_roles_available[pqc_platform_role] | default(true)
+          if pqc_platform_role else false) else 'not_present', 'platform_role': pqc_platform_role}}) }}"
+      when:
+        - pqc_platform_role | length == 0
+        - or not (pqc_policy_enabled | default(true) | bool)
+        - or not (pqc_enabled | default(true) | bool)
+      tags: [policy]
+
+# ----------------------------------------------------------------
+# Phase 3 — TLS
+# ----------------------------------------------------------------
+- name: Phase 3 — tls
+  hosts: "{{ pqc_target_group | default('all') }}"
+  gather_facts: true
+  serial: "{{ pqc_batch_size | default('30%') }}"
+  max_fail_percentage: "{{ pqc_max_fail_percentage | default(0) }}"
+  tags: [tls]
+  tasks:
+    - name: Run tls role
+      ansible.builtin.include_role:
+        name: tls
+      vars:
+        pqc_dry_run: "{{ pqc_dry_run_eff | default(false) }}"
+      when:
+        - pqc_enabled | default(true) | bool
+        - pqc_tls_enabled | default(true) | bool
+        - pqc_roles_available.tls | default(true)
+      tags: [tls]
+
+    - name: Register skipped/absent
+      ansible.builtin.set_fact:
+        pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'tls': {'status': 'skipped' if pqc_roles_available.tls | default(true) else 'not_present'}})
+          }}"
+      when: not (pqc_enabled | default(true) | bool) or not (pqc_tls_enabled | default(true) | bool) or not (pqc_roles_available.tls | default(true))
+      tags: [tls]
+
+# ----------------------------------------------------------------
+# Phase 4 — SSH (serial 1 by default; staging is the role's job)
+# ----------------------------------------------------------------
+- name: Phase 4 — ssh
+  hosts: "{{ pqc_target_group | default('all') }}"
+  gather_facts: true
+  serial: "{{ pqc_ssh_batch_size | default(1) }}"
+  max_fail_percentage: "{{ pqc_max_fail_percentage | default(0) }}"
+  tags: [ssh]
+  tasks:
+    - name: Run ssh role
+      ansible.builtin.include_role:
+        name: ssh
+      vars:
+        pqc_dry_run: "{{ pqc_dry_run_eff | default(false) }}"
+      when:
+        - pqc_enabled | default(true) | bool
+        - pqc_ssh_enabled | default(true) | bool
+        - pqc_roles_available.ssh | default(true)
+      tags: [ssh]
+
+    - name: Register skipped/absent
+      ansible.builtin.set_fact:
+        pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'ssh': {'status': 'skipped' if pqc_roles_available.ssh | default(true) else 'not_present'}})
+          }}"
+      when: not (pqc_enabled | default(true) | bool) or not (pqc_ssh_enabled | default(true) | bool) or not (pqc_roles_available.ssh | default(true))
+      tags: [ssh]
+
+# ----------------------------------------------------------------
+# Phase 5 — VPN
+# ----------------------------------------------------------------
+- name: Phase 5 — vpn
+  hosts: "{{ pqc_target_group | default('all') }}"
+  gather_facts: true
+  serial: "{{ pqc_batch_size | default('30%') }}"
+  max_fail_percentage: "{{ pqc_max_fail_percentage | default(0) }}"
+  tags: [vpn]
+  tasks:
+    - name: Run vpn role
+      ansible.builtin.include_role:
+        name: vpn
+      vars:
+        pqc_dry_run: "{{ pqc_dry_run_eff | default(false) }}"
+      when:
+        - pqc_enabled | default(true) | bool
+        - pqc_vpn_enabled | default(true) | bool
+        - pqc_roles_available.vpn | default(true)
+      tags: [vpn]
+
+    - name: Register skipped/absent
+      ansible.builtin.set_fact:
+        pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'vpn': {'status': 'skipped' if pqc_roles_available.vpn | default(true) else 'not_present'}})
+          }}"
+      when: not (pqc_enabled | default(true) | bool) or not (pqc_vpn_enabled | default(true) | bool) or not (pqc_roles_available.vpn | default(true))
+      tags: [vpn]
+
+# ----------------------------------------------------------------
+# Phase 6 — PKI
+# ----------------------------------------------------------------
+- name: Phase 6 — pki
+  hosts: "{{ pqc_target_group | default('all') }}"
+  gather_facts: true
+  serial: "{{ pqc_batch_size | default('30%') }}"
+  max_fail_percentage: "{{ pqc_max_fail_percentage | default(0) }}"
+  tags: [pki]
+  tasks:
+    - name: Run pki role
+      ansible.builtin.include_role:
+        name: pki
+      vars:
+        pqc_dry_run: "{{ pqc_dry_run_eff | default(false) }}"
+      when:
+        - pqc_enabled | default(true) | bool
+        - pqc_pki_enabled | default(true) | bool
+        - pqc_roles_available.pki | default(true)
+      tags: [pki]
+
+    - name: Register skipped/absent
+      ansible.builtin.set_fact:
+        pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'pki': {'status': 'skipped' if pqc_roles_available.pki | default(true) else 'not_present'}})
+          }}"
+      when: not (pqc_enabled | default(true) | bool) or not (pqc_pki_enabled | default(true) | bool) or not (pqc_roles_available.pki | default(true))
+      tags: [pki]
+
+# ----------------------------------------------------------------
+# Phase 7 — verify (full parallelism)
+# ----------------------------------------------------------------
+- name: Phase 7 — verify
+  hosts: "{{ pqc_target_group | default('all') }}"
+  gather_facts: true
+  tags: [verify]
+  tasks:
+    - name: Run verify role
+      ansible.builtin.include_role:
+        name: verify
+      vars:
+        pqc_dry_run: "{{ pqc_dry_run_eff | default(false) }}"
+      when:
+        - pqc_enabled | default(true) | bool
+        - pqc_verify_enabled | default(true) | bool
+        - pqc_roles_available.verify | default(true)
+      tags: [verify]
+
+    - name: Register skipped/absent
+      ansible.builtin.set_fact:
+        pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'verify': {'status': 'skipped' if pqc_roles_available.verify | default(true) else 'not_present'}})
+          }}"
+      when: not (pqc_enabled | default(true) | bool) or not (pqc_verify_enabled | default(true) | bool) or not (pqc_roles_available.verify | default(true))
+      tags: [verify]
+
+# ----------------------------------------------------------------
+# Phase 8 — contain + consolidated conversion report
+# ----------------------------------------------------------------
+- name: Phase 8 — containment and consolidated report
+  hosts: "{{ pqc_target_group | default('all') }}"
+  gather_facts: true
+  tags: [contain, report]
+  vars:
+    pqc_report_dir: /var/lib/pqc-reports
+    pqc_controller_report_dir: "{{ lookup('env', 'PQC_REPORT_DIR') | default(playbook_dir ~ '/../reports', true) }}"
+    pqc_domains: [inventory, policy, tls, ssh, vpn, pki, verify, contain]
+  tasks:
+    - name: Run contain role
+      ansible.builtin.include_role:
+        name: contain
+      vars:
+        pqc_dry_run: "{{ pqc_dry_run_eff | default(false) }}"
+      when:
+        - pqc_enabled | default(true) | bool
+        - pqc_contain_enabled | default(true) | bool
+        - pqc_roles_available.contain | default(true)
+      tags: [contain]
+
+    - name: Register contain skipped/absent
+      ansible.builtin.set_fact:
+        pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'contain': {'status': 'skipped' if pqc_roles_available.contain | default(true) else 'not_present'}})
+          }}"
+      when: not (pqc_enabled | default(true) | bool) or not (pqc_contain_enabled | default(true) | bool) or not (pqc_roles_available.contain | default(true))
+      tags: [contain]
+
+    - name: Report tmpdir for dry-run/check mode
+      ansible.builtin.tempfile:
+        state: directory
+      register: pqc_site_tmpdir
+      changed_when: false
+      check_mode: false
+      when: pqc_dry_run_eff | default(false) | bool
+      tags: [report]
+
+    - name: Effective report dir + ensure it exists
+      ansible.builtin.set_fact:
+        pqc_report_dir_eff: >-
+          {{ pqc_site_tmpdir.path ~ '/pqc-reports' if pqc_dry_run_eff | default(false) | bool
+             else pqc_report_dir }}
+      tags: [report]
+
+    - name: Ensure report dir
+      ansible.builtin.file:
+        path: "{{ pqc_report_dir_eff }}"
+        state: directory
+        mode: "0755"
+      when: not ansible_check_mode
+      tags: [report]
+
+    - name: Harvest per-domain state (both registration interfaces)
+      ansible.builtin.set_fact:
+        pqc_domain_blocks: "{{ pqc_domain_blocks | default({}) | combine({item: dom_blk}) }}"
+      loop: "{{ pqc_domains }}"
+      vars:
+        dom_blk: "{{ ((pqc_verify_results | default({}))[item] | default({})) | combine({ 'status': ((pqc_verify_results | default({}))[item] | default({})).status
+          | default('applied' if item in (pqc_verify_results | default({})) else 'not_present'), 'findings': hostvars[inventory_hostname]['pqc_' ~ item ~ '_findings']
+          | default([]), 'capable': hostvars[inventory_hostname]['pqc_' ~ item ~ '_capable'] | default(none)}) }}"
+      tags: [report]
+
+    - name: Compute cnsa2 posture
+      ansible.builtin.set_fact:
+        pqc_cnsa2_ready: >-
+          {{ (pqc_verify_results | default({})).get('verify', {}).get('cnsa2_ready', false)
+             | default(false) }}
+      tags: [report]
+
+    - name: Write per-host conversion report
+      ansible.builtin.copy:
+        dest: "{{ pqc_report_dir_eff }}/conversion-{{ inventory_hostname_short | default(inventory_hostname) }}-{{ ansible_date_time.iso8601_basic_short | default('ts')
+          }}.json"
+        mode: "0640"
+        content: "{{ {'schema': 'fluxcapacitor.pqc/conversion-report/1', 'mode': 'dry_run' if (pqc_dry_run | default(false) | bool or ansible_check_mode) else 'apply', 'profile':
+          pqc_profile | default('hybrid'), 'host': inventory_hostname, 'generated': ansible_date_time.iso8601 | default(''), 'domains': pqc_domain_blocks | default({}),
+          'cnsa2_ready': pqc_cnsa2_ready | default(false), 'detail_dirs': {'inventory': '/var/lib/pqc-inventory', 'verify': pqc_verify_report_dir | default('/var/lib/pqc-reports/verify'),
+          'contain': pqc_contain_report_dir | default('/var/lib/pqc-reports/containment')}} | to_nice_json }}\n"
+      register: pqc_conv_report
+      when: not ansible_check_mode
+      tags: [report]
+
+    - name: Fetch report to controller
+      ansible.builtin.fetch:
+        src: "{{ pqc_conv_report.dest }}"
+        dest: "{{ pqc_controller_report_dir }}/conversion/"
+        flat: true
+      when:
+        - pqc_conv_report is defined
+        - pqc_conv_report.dest is defined
+        - not ansible_check_mode
+      tags: [report]
+
+    - name: Register report
+      ansible.builtin.set_fact:
+        pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'report': {'status': 'applied', 'mode': 'dry_run' if (pqc_dry_run | default(false) | bool or
+          ansible_check_mode) else 'apply', 'path': pqc_conv_report.dest | default('check-mode — not written')}}) }}"
+      tags: [report]
+
+    - name: Summary line
+      ansible.builtin.debug:
+        msg: >-
+          conversion: mode={{ 'dry_run' if (pqc_dry_run | default(false) | bool or ansible_check_mode) else 'apply' }}
+          profile={{ pqc_profile | default('hybrid') }}
+          cnsa2_ready={{ pqc_cnsa2_ready | default(false) }}
+          report={{ pqc_conv_report.dest | default('check-mode — not written') }}
+      tags: [report]

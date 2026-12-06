@@ -1,0 +1,24 @@
+# fluxcapacitor.pqc — example inventory.
+# First run: ansible-playbook -i inventory/localhost playbooks/site.yml --check --diff
+#
+# Per-host/group pqc_* var scoping examples (commented):
+#
+#   [webservers]
+#   web[1:9].example.com  pqc_tls_enabled=true  pqc_profile=hybrid
+#
+#   [targets:vars]
+#   pqc_batch_size=20%
+#   pqc_ssh_batch_size=1
+#
+#   vault: store private material in ansible-vault files referenced
+#   here by variable name only — never commit secrets.
+#
+# Mixed-OS target example (uncomment and adjust):
+#   [targets]
+#   ubuntu2404   ansible_host=192.0.2.10
+#   rocky9       ansible_host=192.0.2.11
+#   freebsd14    ansible_host=192.0.2.12 ansible_python_interpreter=/usr/local/bin/python3
+#   netbsd10     ansible_host=192.0.2.13 ansible_python_interpreter=/usr/pkg/bin/python3.12
+
+[local]
+localhost ansible_connection=local ansible_python_interpreter=auto_silent

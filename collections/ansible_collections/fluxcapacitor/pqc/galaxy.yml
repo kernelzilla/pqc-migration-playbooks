@@ -1,0 +1,24 @@
+---
+namespace: fluxcapacitor
+name: pqc
+version: 0.1.0
+readme: README.md
+authors:
+  - fluxcapacitor.pqc maintainers
+description: >-
+  Post-quantum cryptography migration for Linux and BSD — inventory,
+  platform policy, TLS, SSH, VPN, PKI, verification, and containment,
+  defaulting to IETF hybrid key exchange per RFC 10024.
+license:
+  - Apache-2.0
+tags: [security, pqc, postquantum, crypto, tls, ssh, vpn]
+repository: https://github.com/fluxcapacitor/pqc
+issues: https://github.com/fluxcapacitor/pqc/issues
+documentation: https://github.com/fluxcapacitor/pqc/tree/main/docs
+build_ignore:
+  - .github
+  - tests
+  - "*.retry"
+  - .molecule
+  - molecule
+  - "*/molecule/*"

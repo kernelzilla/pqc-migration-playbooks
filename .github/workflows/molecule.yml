@@ -1,0 +1,31 @@
+---
+name: molecule
+on:
+  push:
+  pull_request:
+# NOTE: platform_freebsd / platform_netbsd have no Docker driver —
+# BSD coverage is lint + check-mode + manual VM testing; see
+# CONTRIBUTING.md#bsd-testing. No fake green CI for BSD.
+jobs:
+  molecule:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [inventory, tls, ssh, vpn, pki, platform_rhel, platform_debian, platform_suse, verify, contain]
+        distro: [ubuntu2404, debian12, rockylinux9]
+        # experimental legs: set experimental: true to continue-on-error
+        experimental: [false]
+    continue-on-error: ${{ matrix.experimental }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install "ansible-core>=2.16" molecule molecule-plugins[docker] pytest-testinfra
+      - name: molecule test (role dir)
+        working-directory: roles/${{ matrix.role }}
+        run: molecule test
+        env:
+          MOLECULE_DISTRO: ${{ matrix.distro }}
