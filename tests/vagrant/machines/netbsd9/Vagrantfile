@@ -1,0 +1,13 @@
+# NetBSD 9 target for fluxcapacitor.pqc VM testing.
+# No libvirt NetBSD 10 box exists on Vagrant Cloud (checked 2026); 9 is the latest available.
+Vagrant.configure("2") do |config|
+  config.vm.box = "generic/netbsd9"
+  config.vm.hostname = "pqc-netbsd9"
+  config.vm.provider :libvirt do |lv|
+    lv.memory = 2048
+    lv.cpus = 2
+    lv.storage_pool_name = "pqc"
+    lv.management_network_name = "vagrantnet"
+  end
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+end

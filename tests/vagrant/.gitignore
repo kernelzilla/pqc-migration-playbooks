@@ -1,0 +1,3 @@
+machines/*/.vagrant/
+inventory*.ini
+reports/

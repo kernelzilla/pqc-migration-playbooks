@@ -1,0 +1,1626 @@
+{
+    "cnsa2_ready": false,
+    "detail_dirs": {
+        "contain": "/var/lib/pqc-reports/containment",
+        "inventory": "/var/lib/pqc-inventory",
+        "verify": "/var/lib/pqc-reports/verify"
+    },
+    "domains": {
+        "contain": {
+            "capable": null,
+            "conditional_exceptions": 0,
+            "exceptions": 1,
+            "findings": [],
+            "report_dir": "/var/lib/pqc-reports/containment",
+            "segmentation_applied": false,
+            "status": "applied",
+            "violations": 0
+        },
+        "inventory": {
+            "capable": {
+                "fips_mode": false,
+                "openssh_mlkem": false,
+                "openssh_sntrup761": true,
+                "openssl_native_pqc": false,
+                "openssl_provider_capable": false,
+                "oqsprovider_present": false
+            },
+            "critical_count": 1,
+            "findings": [
+                {
+                    "classification": "classical_only",
+                    "component": "gnutls",
+                    "details": {
+                        "rc": 0
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "GnuTLS PQC requires >=3.8.10 built with leancrypto; distribution builds typically lack leancrypto",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "nss",
+                    "details": {
+                        "rc": 0
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "NSS >=3.118.1 required for libreswan IKEv2 ML-KEM",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "classical_only",
+                    "component": "strongswan",
+                    "details": {
+                        "rc": 127
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "RFC 9370 multi-KE requires strongSwan >=6.0.0 with ml/Botan/wolfSSL/AWS-LC/OpenSSL-3.5 backend",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "classical_only",
+                    "component": "libreswan",
+                    "details": {
+                        "rc": 127
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "IKEv2 ML-KEM requires libreswan >=5.4 + NSS >=3.118.1",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "wireguard",
+                    "details": {
+                        "rc": 127
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Fixed-classical Noise IK; PQ mitigation is Rosenpass rotating PresharedKey",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "classical_only",
+                    "component": "rosenpass",
+                    "details": {
+                        "rc": 127
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "PQ handshake feeding WireGuard PresharedKey; requires 2 UDP ports",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "classical_only",
+                    "component": "gnupg",
+                    "details": {
+                        "rc": 127
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "GnuPG 2.5 has composite ML-KEM encryption keys via LibrePGP; no ML-DSA signing",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "classical_only",
+                    "component": "sequoia_sq",
+                    "details": {
+                        "rc": 127
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "sq supports mldsa87 OpenPGP keys (RHEL 10.1 rpmsign tech preview)",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "classical_only",
+                    "component": "oqsprovider",
+                    "details": {
+                        "rc": 1
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "oqsprovider 0.12.0+liboqs 0.16.0: hybrid groups + composite certs on OpenSSL >=3.0",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "java",
+                    "details": {
+                        "rc": 127
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "JEP 527 hybrids arrive in JDK 27",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "go",
+                    "details": {
+                        "rc": 127
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Go 1.24 negotiates X25519MLKEM768 by default",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "classical_only",
+                    "component": "python_ssl",
+                    "details": {
+                        "rc": 1
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Python inherits linked OpenSSL; set_ecdh_curve() pinning is a known PQC-killer",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "classical_only",
+                    "component": "rpmsign",
+                    "details": {
+                        "rc": 127
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "RPM 6.0 adds RPMv6 multisig + OpenPGP v6/PQC keys",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "quantum_vulnerable",
+                    "component": "racoon",
+                    "details": {
+                        "rc": 0
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "NetBSD base racoon is abandoned IKEv1 (upstream dead since 2014) \u2014 containment/replacement only",
+                    "status": "detected",
+                    "version": "racoon-present"
+                },
+                {
+                    "classification": "unknown",
+                    "component": "openssl",
+                    "details": {
+                        "is_libressl": false
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "OpenSSL absent or too old",
+                    "status": "detected",
+                    "version": "1.1.1k"
+                },
+                {
+                    "classification": "hybrid_capable",
+                    "component": "openssh",
+                    "details": {
+                        "sshd_present": true
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "OpenSSH 9.x: sntrup761x25519-sha512 PQ hybrid available",
+                    "status": "detected",
+                    "version": "8.0"
+                },
+                {
+                    "classification": "classical_only",
+                    "component": "sshd-effective-config",
+                    "details": {
+                        "ciphers": "chacha20-poly1305@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr,aes128-gcm@openssh.com,aes256-gcm@openssh.com",
+                        "hostkey_files": [
+                            "/etc/ssh/ssh_host_dsa_key",
+                            "/etc/ssh/ssh_host_dsa_key.pub",
+                            "/etc/ssh/ssh_host_ecdsa_key",
+                            "/etc/ssh/ssh_host_ecdsa_key.pub",
+                            "/etc/ssh/ssh_host_ed25519_key",
+                            "/etc/ssh/ssh_host_ed25519_key.pub",
+                            "/etc/ssh/ssh_host_rsa_key",
+                            "/etc/ssh/ssh_host_rsa_key.pub",
+                            "/etc/ssh/ssh_host_ecdsa_p384_key",
+                            "/etc/ssh/ssh_host_ecdsa_p384_key.pub"
+                        ],
+                        "hostkeyalgorithms": "ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,ssh-ed25519-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-rsa-cert-v01@openssh.com,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,ssh-ed25519,rsa-sha2-512,rsa-sha2-256,ssh-rsa",
+                        "kexalgorithms": "curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group14-sha256,diffie-hellman-group14-sha1",
+                        "macs": "umac-64-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-64@openssh.com,umac-128@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1",
+                        "pubkeyacceptedalgorithms": "",
+                        "supported_kex": [
+                            "diffie-hellman-group1-sha1",
+                            "diffie-hellman-group14-sha1",
+                            "diffie-hellman-group14-sha256",
+                            "diffie-hellman-group16-sha512",
+                            "diffie-hellman-group18-sha512",
+                            "diffie-hellman-group-exchange-sha1",
+                            "diffie-hellman-group-exchange-sha256",
+                            "ecdh-sha2-nistp256",
+                            "ecdh-sha2-nistp384",
+                            "ecdh-sha2-nistp521",
+                            "curve25519-sha256",
+                            "curve25519-sha256@libssh.org",
+                            "sntrup4591761x25519-sha512@tinyssh.org"
+                        ]
+                    },
+                    "domain": "ssh",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": true,
+                        "mission_critical": true
+                    },
+                    "rationale": "Effective sshd KEX preference from sshd -T",
+                    "status": "detected",
+                    "version": "8.0"
+                },
+                {
+                    "classification": "quantum_vulnerable",
+                    "component": "hostkey-ed25519",
+                    "details": {
+                        "key_file": "/etc/ssh/ssh_host_ed25519_key"
+                    },
+                    "domain": "ssh",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "Standalone Ed25519 host key is hard-deprecated (NIST IR 8547 covers EdDSA at every size); flag for rotation to ecdsa-sha2-nistp384. Never deleted \u2014 host-key rotation changes host identity. Sole exception: composite ssh-mldsa44-ed25519.",
+                    "status": "detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "listener-inventory",
+                    "details": {
+                        "listeners": [
+                            "tcp        0      0  *.22                   *.*                    LISTEN",
+                            "udp        0      0  *.68                   *.*                   ",
+                            "udp        0      0  *.*                    *.*                   ",
+                            "tcp6       0      0  *.22                   *.*                    LISTEN",
+                            "udp6       0      0  *.*                    *.*                   "
+                        ]
+                    },
+                    "domain": "tls",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Listening TCP sockets; non-loopback binds flagged internet_facing",
+                    "status": "detected",
+                    "version": ""
+                },
+                {
+                    "classification": "classical_only",
+                    "component": "openssl-capabilities",
+                    "details": {
+                        "kem_algorithms": [],
+                        "providers": [],
+                        "signature_algorithms": [],
+                        "tls13_groups": []
+                    },
+                    "domain": "tls",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "OpenSSL TLS group/KEM/signature capability lists",
+                    "status": "detected",
+                    "version": "1.1.1k"
+                },
+                {
+                    "classification": "unknown",
+                    "component": "s_client-probes",
+                    "details": {
+                        "probes": [
+                            {
+                                "ansible_loop_var": "item",
+                                "changed": false,
+                                "changed_when_result": false,
+                                "cmd": [
+                                    "openssl",
+                                    "s_client",
+                                    "-connect",
+                                    "127.0.0.1:443",
+                                    "-tls1_3",
+                                    "-brief"
+                                ],
+                                "delta": "0:00:00.011107",
+                                "end": "2026-12-05 21:28:44.606058",
+                                "failed": false,
+                                "failed_when_result": false,
+                                "failed_when_suppressed_exception": "(traceback unavailable)",
+                                "item": 443,
+                                "msg": "The command exited with a non-zero return code.",
+                                "port": 0,
+                                "rc": 1,
+                                "start": "2026-12-05 21:28:44.594951",
+                                "stderr": "18446744073709551615:error:0200203D:system library:connect:Connection refused:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:110:\n18446744073709551615:error:2008A067:BIO routines:BIO_connect:connect error:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:111:\nconnect:errno=61",
+                                "stderr_lines": [
+                                    "18446744073709551615:error:0200203D:system library:connect:Connection refused:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:110:",
+                                    "18446744073709551615:error:2008A067:BIO routines:BIO_connect:connect error:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:111:",
+                                    "connect:errno=61"
+                                ],
+                                "stdout": "",
+                                "stdout_lines": []
+                            },
+                            {
+                                "ansible_loop_var": "item",
+                                "changed": false,
+                                "changed_when_result": false,
+                                "cmd": [
+                                    "openssl",
+                                    "s_client",
+                                    "-connect",
+                                    "127.0.0.1:853",
+                                    "-tls1_3",
+                                    "-brief"
+                                ],
+                                "delta": "0:00:00.011231",
+                                "end": "2026-12-05 21:28:44.924995",
+                                "failed": false,
+                                "failed_when_result": false,
+                                "failed_when_suppressed_exception": "(traceback unavailable)",
+                                "item": 853,
+                                "msg": "The command exited with a non-zero return code.",
+                                "port": 0,
+                                "rc": 1,
+                                "start": "2026-12-05 21:28:44.913764",
+                                "stderr": "18446744073709551615:error:0200203D:system library:connect:Connection refused:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:110:\n18446744073709551615:error:2008A067:BIO routines:BIO_connect:connect error:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:111:\nconnect:errno=61",
+                                "stderr_lines": [
+                                    "18446744073709551615:error:0200203D:system library:connect:Connection refused:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:110:",
+                                    "18446744073709551615:error:2008A067:BIO routines:BIO_connect:connect error:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:111:",
+                                    "connect:errno=61"
+                                ],
+                                "stdout": "",
+                                "stdout_lines": []
+                            },
+                            {
+                                "ansible_loop_var": "item",
+                                "changed": false,
+                                "changed_when_result": false,
+                                "cmd": [
+                                    "openssl",
+                                    "s_client",
+                                    "-connect",
+                                    "127.0.0.1:8443",
+                                    "-tls1_3",
+                                    "-brief"
+                                ],
+                                "delta": "0:00:00.010800",
+                                "end": "2026-12-05 21:28:45.220612",
+                                "failed": false,
+                                "failed_when_result": false,
+                                "failed_when_suppressed_exception": "(traceback unavailable)",
+                                "item": 8443,
+                                "msg": "The command exited with a non-zero return code.",
+                                "port": 0,
+                                "rc": 1,
+                                "start": "2026-12-05 21:28:45.209812",
+                                "stderr": "18446744073709551615:error:0200203D:system library:connect:Connection refused:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:110:\n18446744073709551615:error:2008A067:BIO routines:BIO_connect:connect error:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:111:\nconnect:errno=61",
+                                "stderr_lines": [
+                                    "18446744073709551615:error:0200203D:system library:connect:Connection refused:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:110:",
+                                    "18446744073709551615:error:2008A067:BIO routines:BIO_connect:connect error:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:111:",
+                                    "connect:errno=61"
+                                ],
+                                "stdout": "",
+                                "stdout_lines": []
+                            },
+                            {
+                                "ansible_loop_var": "item",
+                                "changed": false,
+                                "changed_when_result": false,
+                                "cmd": [
+                                    "openssl",
+                                    "s_client",
+                                    "-connect",
+                                    "127.0.0.1:993",
+                                    "-tls1_3",
+                                    "-brief"
+                                ],
+                                "delta": "0:00:00.010565",
+                                "end": "2026-12-05 21:28:45.509093",
+                                "failed": false,
+                                "failed_when_result": false,
+                                "failed_when_suppressed_exception": "(traceback unavailable)",
+                                "item": 993,
+                                "msg": "The command exited with a non-zero return code.",
+                                "port": 0,
+                                "rc": 1,
+                                "start": "2026-12-05 21:28:45.498528",
+                                "stderr": "18446744073709551615:error:0200203D:system library:connect:Connection refused:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:110:\n18446744073709551615:error:2008A067:BIO routines:BIO_connect:connect error:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:111:\nconnect:errno=61",
+                                "stderr_lines": [
+                                    "18446744073709551615:error:0200203D:system library:connect:Connection refused:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:110:",
+                                    "18446744073709551615:error:2008A067:BIO routines:BIO_connect:connect error:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:111:",
+                                    "connect:errno=61"
+                                ],
+                                "stdout": "",
+                                "stdout_lines": []
+                            },
+                            {
+                                "ansible_loop_var": "item",
+                                "changed": false,
+                                "changed_when_result": false,
+                                "cmd": [
+                                    "openssl",
+                                    "s_client",
+                                    "-connect",
+                                    "127.0.0.1:995",
+                                    "-tls1_3",
+                                    "-brief"
+                                ],
+                                "delta": "0:00:00.010737",
+                                "end": "2026-12-05 21:28:45.807627",
+                                "failed": false,
+                                "failed_when_result": false,
+                                "failed_when_suppressed_exception": "(traceback unavailable)",
+                                "item": 995,
+                                "msg": "The command exited with a non-zero return code.",
+                                "port": 0,
+                                "rc": 1,
+                                "start": "2026-12-05 21:28:45.796890",
+                                "stderr": "18446744073709551615:error:0200203D:system library:connect:Connection refused:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:110:\n18446744073709551615:error:2008A067:BIO routines:BIO_connect:connect error:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:111:\nconnect:errno=61",
+                                "stderr_lines": [
+                                    "18446744073709551615:error:0200203D:system library:connect:Connection refused:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:110:",
+                                    "18446744073709551615:error:2008A067:BIO routines:BIO_connect:connect error:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:111:",
+                                    "connect:errno=61"
+                                ],
+                                "stdout": "",
+                                "stdout_lines": []
+                            },
+                            {
+                                "ansible_loop_var": "item",
+                                "changed": false,
+                                "changed_when_result": false,
+                                "cmd": [
+                                    "openssl",
+                                    "s_client",
+                                    "-connect",
+                                    "127.0.0.1:465",
+                                    "-tls1_3",
+                                    "-brief"
+                                ],
+                                "delta": "0:00:00.011557",
+                                "end": "2026-12-05 21:28:46.100914",
+                                "failed": false,
+                                "failed_when_result": false,
+                                "failed_when_suppressed_exception": "(traceback unavailable)",
+                                "item": 465,
+                                "msg": "The command exited with a non-zero return code.",
+                                "port": 0,
+                                "rc": 1,
+                                "start": "2026-12-05 21:28:46.089357",
+                                "stderr": "18446744073709551615:error:0200203D:system library:connect:Connection refused:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:110:\n18446744073709551615:error:2008A067:BIO routines:BIO_connect:connect error:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:111:\nconnect:errno=61",
+                                "stderr_lines": [
+                                    "18446744073709551615:error:0200203D:system library:connect:Connection refused:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:110:",
+                                    "18446744073709551615:error:2008A067:BIO routines:BIO_connect:connect error:/usr/src/crypto/external/bsd/openssl/dist/crypto/bio/b_sock2.c:111:",
+                                    "connect:errno=61"
+                                ],
+                                "stdout": "",
+                                "stdout_lines": []
+                            }
+                        ]
+                    },
+                    "domain": "tls",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "openssl s_client -tls1_3 probes of local TLS-ish listeners; failures recorded as probe_failed, never fatal",
+                    "status": "detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "daemon-linked-nginx",
+                    "details": {
+                        "build_output": ""
+                    },
+                    "domain": "tls",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "TLS capability is the LINKED library, not openssl version (digest 7.1)",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "daemon-linked-apache",
+                    "details": {
+                        "build_output": ""
+                    },
+                    "domain": "tls",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "TLS capability is the LINKED library, not openssl version (digest 7.1)",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "daemon-linked-haproxy",
+                    "details": {
+                        "build_output": ""
+                    },
+                    "domain": "tls",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "TLS capability is the LINKED library, not openssl version (digest 7.1)",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "daemon-linked-lighttpd",
+                    "details": {
+                        "build_output": ""
+                    },
+                    "domain": "tls",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "TLS capability is the LINKED library, not openssl version (digest 7.1)",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "daemon-linked-postfix",
+                    "details": {
+                        "build_output": ""
+                    },
+                    "domain": "tls",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "TLS capability is the LINKED library, not openssl version (digest 7.1)",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "daemon-linked-dovecot",
+                    "details": {
+                        "build_output": ""
+                    },
+                    "domain": "tls",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "TLS capability is the LINKED library, not openssl version (digest 7.1)",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "quantum_vulnerable",
+                    "component": "pinned-curve-list",
+                    "details": {
+                        "hit": "/etc/ssh/sshd_config.d/00-pqc.conf:7:KexAlgorithms sntrup4591761x25519-sha512@tinyssh.org,curve25519-sha256"
+                    },
+                    "domain": "hazard",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Pinned classical-only curve/KEX list silently disables PQC negotiation (digest 7.1)",
+                    "status": "detected",
+                    "version": ""
+                },
+                {
+                    "classification": "quantum_vulnerable",
+                    "component": "pinned-curve-list",
+                    "details": {
+                        "hit": "/etc/ssh/ssh_config.d/00-pqc.conf:5:  KexAlgorithms sntrup4591761x25519-sha512@tinyssh.org,curve25519-sha256"
+                    },
+                    "domain": "hazard",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Pinned classical-only curve/KEX list silently disables PQC negotiation (digest 7.1)",
+                    "status": "detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "strongswan_cfg",
+                    "details": {
+                        "output": ""
+                    },
+                    "domain": "ipsec",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "strongSwan config/state; RFC 9370 ML-KEM needs >=6.0.0",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "libreswan_status",
+                    "details": {
+                        "output": ""
+                    },
+                    "domain": "ipsec",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "libreswan state; IKEv2 ML-KEM needs >=5.4 + NSS >=3.118.1",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "wireguard",
+                    "details": {
+                        "output": ""
+                    },
+                    "domain": "ipsec",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "WireGuard Noise IK is classical; Rosenpass PSK is the PQ mitigation",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "xfrm_state",
+                    "details": {
+                        "output": ""
+                    },
+                    "domain": "ipsec",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "Kernel IPsec (XFRM/pf_key) SAs and policies in force",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "openvpn",
+                    "details": {
+                        "output": ""
+                    },
+                    "domain": "ipsec",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "OpenVPN inherits TLS-layer PQC from its linked OpenSSL",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "rosenpass_svc",
+                    "details": {
+                        "output": ""
+                    },
+                    "domain": "ipsec",
+                    "flags": {
+                        "internet_facing": true,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "Rosenpass daemon presence (PQ handshake for WireGuard PSK)",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "openssl",
+                    "details": {
+                        "source": "base"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "oqs-provider",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "liboqs",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "openssh",
+                    "details": {
+                        "source": "base"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "gnutls",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "nss",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "strongswan",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "wireguard",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "openvpn",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "gnupg2",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "nginx",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "apache",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "haproxy",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "lighttpd",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "postfix",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "dovecot",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "ipsec-tools",
+                    "details": {
+                        "source": "package_manager"
+                    },
+                    "domain": "package",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": false,
+                        "mission_critical": false
+                    },
+                    "rationale": "Crypto-relevant package present per OS package manager",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "symmetric_safe",
+                    "component": "luks",
+                    "details": {
+                        "output": ""
+                    },
+                    "domain": "diskenc",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "Disk encryption is symmetric-only (AES-256 ~128-bit post-Grover); no PQ migration needed (digest 7.8)",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "symmetric_safe",
+                    "component": "geli",
+                    "details": {
+                        "output": ""
+                    },
+                    "domain": "diskenc",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "Disk encryption is symmetric-only (AES-256 ~128-bit post-Grover); no PQ migration needed (digest 7.8)",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "symmetric_safe",
+                    "component": "zfs",
+                    "details": {
+                        "output": ""
+                    },
+                    "domain": "diskenc",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "Disk encryption is symmetric-only (AES-256 ~128-bit post-Grover); no PQ migration needed (digest 7.8)",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "symmetric_safe",
+                    "component": "netbsd_cgd",
+                    "details": {
+                        "output": ""
+                    },
+                    "domain": "diskenc",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "Disk encryption is symmetric-only (AES-256 ~128-bit post-Grover); no PQ migration needed (digest 7.8)",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "wpa_supplicant",
+                    "details": {
+                        "coverage": "best_effort",
+                        "output": ""
+                    },
+                    "domain": "identity",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "Wi-Fi crypto cipher suite selections (best-effort parse)",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "hostapd",
+                    "details": {
+                        "coverage": "best_effort",
+                        "output": ""
+                    },
+                    "domain": "identity",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "hostapd WPA/RSN configuration (best-effort parse)",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "symmetric_safe",
+                    "component": "kerberos",
+                    "details": {
+                        "coverage": "best_effort",
+                        "output": "kinit: krb5_init_context failed: 6"
+                    },
+                    "domain": "identity",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "Kerberos symmetric core is safe; PKINIT (DH/RSA) is quantum-exposed",
+                    "status": "detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "sssd_freeipa",
+                    "details": {
+                        "coverage": "best_effort",
+                        "output": ""
+                    },
+                    "domain": "identity",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "Identity stack; TLS directory channels are quantum-exposed",
+                    "status": "not_detected",
+                    "version": ""
+                },
+                {
+                    "classification": "unknown",
+                    "component": "ldap_tls",
+                    "details": {
+                        "coverage": "best_effort",
+                        "output": ""
+                    },
+                    "domain": "identity",
+                    "flags": {
+                        "internet_facing": false,
+                        "long_lived": true,
+                        "mission_critical": false
+                    },
+                    "rationale": "LDAP directory TLS usage (best-effort)",
+                    "status": "not_detected",
+                    "version": ""
+                }
+            ],
+            "findings_count": 61,
+            "host": "pqc-netbsd9",
+            "report_json": "/var/lib/pqc-inventory/inventory-pqc-netbsd9-1796506112.json",
+            "status": "applied"
+        },
+        "pki": {
+            "anchor_distributed": false,
+            "ca_algorithm": "mldsa65",
+            "ca_class": "pq",
+            "capability": {
+                "composite": false,
+                "hsm": false,
+                "mldsa": false,
+                "rpmsign": false,
+                "sq": false
+            },
+            "capable": {
+                "composite": false,
+                "hsm": false,
+                "mldsa": false,
+                "rpmsign": false,
+                "sq": false
+            },
+            "findings": [
+                {
+                    "algorithm": "mldsa65",
+                    "class": "pq",
+                    "path": "/root/pqc-ca/ca.pem",
+                    "scope": "pqc-private-test-pki",
+                    "sig_alg_evidence": null,
+                    "type": "ca_root"
+                }
+            ],
+            "issued_count": 0,
+            "scope": "pqc-private-test-pki",
+            "status": "applied"
+        },
+        "policy": {
+            "base_openssl": "1.1.1k",
+            "capable": null,
+            "distribution": "NetBSD",
+            "findings": [
+                {
+                    "classification": "contained",
+                    "evidence": "racoon-binary",
+                    "reason": "racoon is an abandoned IKEv1 daemon (upstream dead since 2014, known issues) \u2014 it cannot be made PQ-safe and this role never configures it",
+                    "recommended_action": "disable racoon=YES in /etc/rc.conf; replace with strongSwan >=6.0.2 source build",
+                    "service": "racoon",
+                    "surface": "ipsec"
+                },
+                {
+                    "classification": "contained",
+                    "reason": "no packaged IKEv2 with RFC 9370 on NetBSD (pkgsrc-wip strongSwan 5.7.1 too old; no libreswan)",
+                    "recommended_action": "pqc_netbsd_strongswan_source=true builds >=6.0.2 from source, or accept contained",
+                    "surface": "ipsec"
+                },
+                {
+                    "classification": "unmeasured",
+                    "reason": "rosenpass is unpackaged on NetBSD \u2014 source build (pqc_netbsd_rosenpass_source) or out-of-band PQ PSK rotation procedure",
+                    "recommended_action": "see docs/vpn-pqc.md out-of-band PSK rotation",
+                    "surface": "wireguard"
+                }
+            ],
+            "pkgsrc_sshd": false,
+            "platform": "netbsd",
+            "racoon_present": true,
+            "release_track": "unsupported",
+            "status": "hybrid",
+            "surfaces": [
+                {
+                    "classification": "classical-only",
+                    "evidence": "",
+                    "floor_met": false,
+                    "negotiated_check_cmd": "openssl s_client -groups X25519MLKEM768 -tls1_3 -connect <host>:443 -brief (10.x: oqsprovider group)",
+                    "platform": "netbsd",
+                    "release_track": "unsupported",
+                    "surface": "tls"
+                },
+                {
+                    "classification": "hybrid",
+                    "evidence": "",
+                    "floor_met": true,
+                    "negotiated_check_cmd": "ssh -vvv -oKexAlgorithms=mlkem768x25519-sha256 <host> true",
+                    "platform": "netbsd",
+                    "release_track": "unsupported",
+                    "surface": "ssh"
+                },
+                {
+                    "classification": "contained",
+                    "floor_met": false,
+                    "negotiated_check_cmd": "swanctl --list-sas | grep ML_KEM",
+                    "platform": "netbsd",
+                    "release_track": "unsupported",
+                    "surface": "ipsec"
+                }
+            ],
+            "version": "9.3"
+        },
+        "ssh": {
+            "capable": {
+                "composite_sigs": false,
+                "mlkem": false,
+                "sntrup761": true,
+                "warn_weak_crypto": false
+            },
+            "effective_kex": [
+                "curve25519-sha256",
+                "curve25519-sha256@libssh.org",
+                "ecdh-sha2-nistp256",
+                "ecdh-sha2-nistp384",
+                "ecdh-sha2-nistp521",
+                "diffie-hellman-group-exchange-sha256",
+                "diffie-hellman-group16-sha512",
+                "diffie-hellman-group18-sha512",
+                "diffie-hellman-group14-sha256",
+                "diffie-hellman-group14-sha1"
+            ],
+            "evidence": [
+                "kexalgorithms sntrup4591761x25519-sha512@tinyssh.org,curve25519-sha256"
+            ],
+            "findings": [
+                {
+                    "effective_kex": [
+                        "curve25519-sha256",
+                        "curve25519-sha256@libssh.org",
+                        "ecdh-sha2-nistp256",
+                        "ecdh-sha2-nistp384",
+                        "ecdh-sha2-nistp521",
+                        "diffie-hellman-group-exchange-sha256",
+                        "diffie-hellman-group16-sha512",
+                        "diffie-hellman-group18-sha512",
+                        "diffie-hellman-group14-sha256",
+                        "diffie-hellman-group14-sha1"
+                    ],
+                    "session_connection": "none",
+                    "surface": "ssh",
+                    "tier": "sntrup_only",
+                    "type": "tier",
+                    "version": "8.0"
+                },
+                {
+                    "detail": "/etc/ssh/sshd_config.d/00-pqc.conf:7:KexAlgorithms sntrup4591761x25519-sha512@tinyssh.org,curve25519-sha256",
+                    "kills_pqc": false,
+                    "surface": "ssh",
+                    "type": "stale_pin"
+                },
+                {
+                    "detail": "/etc/ssh/ssh_host_ed25519_key",
+                    "rationale": "Standalone Ed25519 host key flagged for rotation to ecdsa-sha2-nistp384; never deleted \u2014 rotation changes host identity and needs out-of-band trust update. Sole exception: composite ssh-mldsa44-ed25519.",
+                    "surface": "ssh",
+                    "type": "deprecated_hostkey"
+                },
+                {
+                    "detail": "kexalgorithms sntrup4591761x25519-sha512@tinyssh.org,curve25519-sha256",
+                    "surface": "ssh",
+                    "type": "effective_kex"
+                }
+            ],
+            "openssh_version": "8.0",
+            "status": "applied",
+            "tier": "sntrup_only"
+        },
+        "tls": {
+            "capability": {},
+            "capable": {},
+            "daemons": [],
+            "findings": [],
+            "groups": "X25519MLKEM768:X25519:prime256v1:secp384r1",
+            "negotiated": 0,
+            "pins_removed": 0,
+            "profile_applied": "hybrid",
+            "status": "applied"
+        },
+        "verify": {
+            "capable": null,
+            "findings": [
+                {
+                    "algorithm": "one",
+                    "category": "ssh",
+                    "classification": "hybrid",
+                    "evidence": " | ",
+                    "floor_met": true,
+                    "name": "ssh:localhost:22",
+                    "nistQuantumSecurityLevel": 0,
+                    "non_nist": false,
+                    "remediation": ""
+                },
+                {
+                    "algorithm": null,
+                    "category": "ipsec",
+                    "classification": "unmeasured",
+                    "evidence": "",
+                    "floor_met": false,
+                    "name": "ipsec:strongswan",
+                    "nistQuantumSecurityLevel": 0,
+                    "non_nist": false,
+                    "remediation": "configure RFC 9370 addke/ke1_ proposals (roles/vpn)"
+                },
+                {
+                    "algorithm": null,
+                    "category": "ipsec",
+                    "classification": "unmeasured",
+                    "evidence": "",
+                    "floor_met": false,
+                    "name": "ipsec:libreswan",
+                    "nistQuantumSecurityLevel": 0,
+                    "non_nist": false,
+                    "remediation": "libreswan >=5.4 + addke1=ml_kem_768 (roles/vpn)"
+                },
+                {
+                    "algorithm": "preshared-key",
+                    "category": "wireguard",
+                    "classification": "unmeasured",
+                    "evidence": " | rp: ",
+                    "floor_met": false,
+                    "name": "wireguard",
+                    "nistQuantumSecurityLevel": 0,
+                    "non_nist": false,
+                    "remediation": "deploy rosenpass or out-of-band PQ PSK rotation (roles/vpn)"
+                },
+                {
+                    "algorithm": "openssl 1.1.1k",
+                    "category": "packages",
+                    "classification": "classical-only",
+                    "evidence": "openssl 1.1.1k",
+                    "floor_met": false,
+                    "name": "pkg:openssl",
+                    "nistQuantumSecurityLevel": 0,
+                    "non_nist": false,
+                    "remediation": "upgrade OpenSSL >=3.5 or activate oqsprovider path"
+                },
+                {
+                    "algorithm": "openssh 8.0",
+                    "category": "packages",
+                    "classification": "hybrid",
+                    "evidence": "openssh 8.0",
+                    "floor_met": true,
+                    "name": "pkg:openssh",
+                    "nistQuantumSecurityLevel": 0,
+                    "non_nist": false,
+                    "remediation": "upgrade OpenSSH (>=9.9 mlkem-capable, >=10.0 default)"
+                },
+                {
+                    "algorithm": "strongswan 0",
+                    "category": "packages",
+                    "classification": "unmeasured",
+                    "evidence": "strongswan absent",
+                    "floor_met": false,
+                    "name": "pkg:strongswan",
+                    "nistQuantumSecurityLevel": 0,
+                    "non_nist": false,
+                    "remediation": "install/upgrade strongSwan >=6.0.0 (>=6.0.2 for OpenSSL backend)"
+                },
+                {
+                    "algorithm": "",
+                    "category": "tls",
+                    "classification": "classical-only",
+                    "evidence": "",
+                    "floor_met": false,
+                    "name": "tls",
+                    "negotiated_check_cmd": "openssl s_client -groups X25519MLKEM768 -tls1_3 -connect <host>:443 -brief (10.x: oqsprovider group)",
+                    "nistQuantumSecurityLevel": 0,
+                    "non_nist": false,
+                    "platform": "netbsd",
+                    "release_track": "unsupported",
+                    "remediation": "",
+                    "surface": "tls"
+                },
+                {
+                    "algorithm": "",
+                    "category": "ssh",
+                    "classification": "hybrid",
+                    "evidence": "",
+                    "floor_met": true,
+                    "name": "ssh",
+                    "negotiated_check_cmd": "ssh -vvv -oKexAlgorithms=mlkem768x25519-sha256 <host> true",
+                    "nistQuantumSecurityLevel": 0,
+                    "non_nist": false,
+                    "platform": "netbsd",
+                    "release_track": "unsupported",
+                    "remediation": "",
+                    "surface": "ssh"
+                },
+                {
+                    "algorithm": "",
+                    "category": "ipsec",
+                    "classification": "contained",
+                    "evidence": "",
+                    "floor_met": false,
+                    "name": "ipsec",
+                    "negotiated_check_cmd": "swanctl --list-sas | grep ML_KEM",
+                    "nistQuantumSecurityLevel": 0,
+                    "non_nist": false,
+                    "platform": "netbsd",
+                    "release_track": "unsupported",
+                    "remediation": "",
+                    "surface": "ipsec"
+                }
+            ],
+            "gates": {
+                "fail_on_classical": false,
+                "fail_on_unmeasured": false,
+                "negative_tests": false,
+                "strict": false
+            },
+            "overall": "classical-only",
+            "report_json": "/var/lib/pqc-reports/pqc-readiness-netbsd9.json",
+            "report_md": "/var/lib/pqc-reports/pqc-readiness-netbsd9.md",
+            "status": "applied",
+            "summary": {
+                "classical-only": 2,
+                "contained": 1,
+                "hybrid": 3,
+                "pq-ready": 0,
+                "unmeasured": 4
+            }
+        },
+        "vpn": {
+            "capability": {
+                "libreswan": false,
+                "openvpn": false,
+                "racoon_present": true,
+                "rosenpass": false,
+                "strongswan": false,
+                "wireguard": false
+            },
+            "capable": {
+                "libreswan": false,
+                "openvpn": false,
+                "racoon_present": true,
+                "rosenpass": false,
+                "strongswan": false,
+                "wireguard": false
+            },
+            "findings": [
+                {
+                    "capable": false,
+                    "daemon": "strongswan_ver",
+                    "detail": ""
+                },
+                {
+                    "capable": false,
+                    "daemon": "strongswan_plugins",
+                    "detail": ""
+                },
+                {
+                    "capable": false,
+                    "daemon": "libreswan_ver",
+                    "detail": ""
+                },
+                {
+                    "capable": false,
+                    "daemon": "wireguard",
+                    "detail": ""
+                },
+                {
+                    "capable": false,
+                    "daemon": "rosenpass",
+                    "detail": ""
+                },
+                {
+                    "capable": false,
+                    "daemon": "openvpn",
+                    "detail": ""
+                },
+                {
+                    "capable": true,
+                    "daemon": "racoon",
+                    "detail": "racoon-present"
+                },
+                {
+                    "classification": "contained",
+                    "daemon": "racoon",
+                    "reason": "abandoned IKEv1 daemon, upstream dead since 2014 \u2014 cannot be made PQ-safe",
+                    "recommended_action": "disable racoon=YES; replace with strongSwan >=6.0.2 source build",
+                    "type": "containment"
+                }
+            ],
+            "racoon_contained": true,
+            "status": "applied"
+        }
+    },
+    "generated": "2026-12-05T21:29:36Z",
+    "host": "netbsd9",
+    "mode": "apply",
+    "profile": "hybrid",
+    "schema": "fluxcapacitor.pqc/conversion-report/1"
+}

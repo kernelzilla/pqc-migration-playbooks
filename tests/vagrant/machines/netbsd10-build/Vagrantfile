@@ -1,0 +1,13 @@
+# BUILD machine — boots generic/netbsd9 so we can sysupgrade it to
+# NetBSD 10 in place. Not part of the test matrix; destroy after packaging.
+Vagrant.configure("2") do |config|
+  config.vm.box = "generic/netbsd9"
+  config.vm.hostname = "pqc-netbsd10-build"
+  config.vm.provider :libvirt do |lv|
+    lv.memory = 2048
+    lv.cpus = 2
+    lv.storage_pool_name = "pqc"
+    lv.management_network_name = "vagrantnet"
+  end
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+end

@@ -1,0 +1,30 @@
+#!/bin/sh
+# gen-inventory.sh — regenerate tests/vagrant/inventory.ini from running VMs.
+# Always scans every machine dir so concurrent runs can't clobber each other:
+# content is derived from VM state, not accumulated.
+# Usage: ./gen-inventory.sh   (args accepted but ignored)
+set -u
+cd "$(dirname "$0")"
+
+OUT=inventory.ini
+printf '[targets]\n' > "$OUT.new.$$"
+for dir in machines/*/; do
+    m=$(basename "$dir")
+    cfg=$(cd "$dir" && vagrant ssh-config 2>/dev/null) || continue
+    host=$(printf '%s\n' "$cfg" | awk '$1=="HostName"{print $2}')
+    [ -n "$host" ] || continue
+    user=$(printf '%s\n' "$cfg" | awk '$1=="User"{print $2}')
+    port=$(printf '%s\n' "$cfg" | awk '$1=="Port"{print $2}')
+    key=$(printf '%s\n' "$cfg" | awk '$1=="IdentityFile"{print $2}')
+    case "$m" in
+        freebsd*) py=ansible_python_interpreter=/usr/local/bin/python3 ;;
+        netbsd*)  py=ansible_python_interpreter=/usr/pkg/bin/python3.12 ;;
+        suse*)    py=ansible_python_interpreter=/usr/bin/python3.11 ;;  # Leap 15.6 default python3 is 3.6 — too old for ansible-core
+        *)        py= ;;
+    esac
+    printf '%s ansible_host=%s ansible_port=%s ansible_user=%s ansible_ssh_private_key_file=%s ansible_become=true ansible_become_method=sudo ansible_ssh_common_args="-o StrictHostKeyChecking=accept-new" %s\n' \
+        "$m" "$host" "$port" "$user" "$key" "$py" >> "$OUT.new.$$"
+    echo "gen-inventory: $m -> $host:$port"
+done
+printf '\n[targets:vars]\npqc_dry_run=false\n' >> "$OUT.new.$$"
+mv "$OUT.new.$$" "$OUT"

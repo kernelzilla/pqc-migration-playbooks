@@ -1,0 +1,12 @@
+# AlmaLinux 9 (RHEL-family) target for fluxcapacitor.pqc VM testing.
+Vagrant.configure("2") do |config|
+  config.vm.box = "almalinux/9"
+  config.vm.hostname = "pqc-el9"
+  config.vm.provider :libvirt do |lv|
+    lv.memory = 2048
+    lv.cpus = 2
+    lv.storage_pool_name = "pqc"
+    lv.management_network_name = "vagrantnet"
+  end
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+end

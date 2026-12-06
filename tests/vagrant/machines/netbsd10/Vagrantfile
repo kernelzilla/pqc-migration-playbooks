@@ -1,0 +1,14 @@
+# NetBSD 10 target for fluxcapacitor.pqc VM testing.
+# Box "local/netbsd10" is built locally: generic/netbsd9 sysupgraded to
+# NetBSD 10.2 and packaged — see tests/vagrant/README.md for the recipe.
+Vagrant.configure("2") do |config|
+  config.vm.box = "local/netbsd10"
+  config.vm.hostname = "pqc-netbsd10"
+  config.vm.provider :libvirt do |lv|
+    lv.memory = 2048
+    lv.cpus = 2
+    lv.storage_pool_name = "pqc"
+    lv.management_network_name = "vagrantnet"
+  end
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+end

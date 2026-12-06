@@ -1,0 +1,17 @@
+# openSUSE Leap 15.6 (SUSE-family) target for fluxcapacitor.pqc VM testing.
+Vagrant.configure("2") do |config|
+  config.vm.box = "opensuse/Leap-15.6.x86_64"
+  config.vm.hostname = "pqc-suse156"
+  config.vm.provider :libvirt do |lv|
+    lv.memory = 2048
+    lv.cpus = 2
+    lv.storage_pool_name = "pqc"
+    lv.management_network_name = "vagrantnet"
+  end
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+  # Leap 15.6's default python3 is 3.6 — too old for ansible-core.
+  # Install python311; gen-inventory.sh points suse* at /usr/bin/python3.11.
+  config.vm.provision "shell", inline: <<-SHELL
+    zypper -n install -y python311 || true
+  SHELL
+end

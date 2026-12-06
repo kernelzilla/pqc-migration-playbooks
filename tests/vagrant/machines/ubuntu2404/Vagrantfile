@@ -1,0 +1,13 @@
+# Ubuntu 24.04 target for fluxcapacitor.pqc VM testing.
+# Boot from repo root: cd tests/vagrant/machines/ubuntu2404 && vagrant up
+Vagrant.configure("2") do |config|
+  config.vm.box = "alvistack/ubuntu-24.04"
+  config.vm.hostname = "pqc-ubuntu2404"
+  config.vm.provider :libvirt do |lv|
+    lv.memory = 2048
+    lv.cpus = 2
+    lv.storage_pool_name = "pqc"
+    lv.management_network_name = "vagrantnet"
+  end
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+end

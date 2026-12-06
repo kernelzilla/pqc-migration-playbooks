@@ -1,0 +1,13 @@
+# FreeBSD 14 target for fluxcapacitor.pqc VM testing.
+# generic/* boxes manage their own ssh.shell/nfs settings — keep this minimal.
+Vagrant.configure("2") do |config|
+  config.vm.box = "generic/freebsd14"
+  config.vm.hostname = "pqc-freebsd14"
+  config.vm.provider :libvirt do |lv|
+    lv.memory = 2048
+    lv.cpus = 2
+    lv.storage_pool_name = "pqc"
+    lv.management_network_name = "vagrantnet"
+  end
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+end
