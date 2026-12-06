@@ -1,0 +1,5 @@
+---
+# NetBSD 11.x floors — digest §6
+pqc_nb_base_openssl: "3.5.7" # 3.5.7+ in base
+pqc_nb_base_openssh: "10.3" # 10.3/10.6 in base; 10.6 composite sig default
+pqc_nb_notes: "default-on: verify/enforce + optional Groups pin"

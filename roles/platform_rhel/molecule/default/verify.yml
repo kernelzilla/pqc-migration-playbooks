@@ -1,0 +1,32 @@
+---
+- name: Verify — platform_rhel results
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert platform contract facts registered
+      ansible.builtin.assert:
+        that:
+          - pqc_status is defined
+          - pqc_platform_facts is defined
+          - pqc_surfaces is defined
+          - "'policy' in (pqc_verify_results | default({}))"
+        fail_msg: "platform contract facts missing"
+
+    - name: Assert release track bucketed
+      ansible.builtin.assert:
+        that:
+          - pqc_rhel_release_track in ['9.0-9.6', '9.7', '9.8', '10.0', '10.1-10.2', '10.3+', 'unsupported']
+        fail_msg: "unexpected release track {{ pqc_rhel_release_track }}"
+
+    - name: KEM algorithms on capable tracks
+      ansible.builtin.command: "openssl list -kem-algorithms 2>/dev/null | head -5 || true"
+      register: kem_probe
+      changed_when: false
+      failed_when: false
+
+    - name: Assert policy state consistent on capable tracks
+      ansible.builtin.assert:
+        that:
+          - pqc_verify_results.policy.policy_after | default('') | length > 0
+        fail_msg: "no post-change policy state recorded"
+      when: pqc_rhel_tls_pqc_capable | default(false) | bool

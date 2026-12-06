@@ -1,0 +1,64 @@
+---
+# OpenSSH surface — 11.x default-on verify; 10.x base 9.6 sntrup761
+# floor vs opt-in pkgsrc openssh 10.5p1 (pqc_netbsd_pkgsrc_sshd).
+
+- name: "11.x: assert mlkem default in effective KEX"
+  ansible.builtin.assert:
+    that:
+      - pqc_netbsd_facts.ssh_kex_caps is search('mlkem768x25519')
+    fail_msg: "NetBSD 11.x OpenSSH should advertise mlkem768x25519"
+  ignore_errors: "{{ not (pqc_strict | bool) }}"
+  when: pqc_netbsd_track == '11'
+  tags: [policy, ssh, verify]
+
+- name: "10.x: base sshd stays sntrup761-floor unless pkgsrc sshd chosen"
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'ssh', 'classification': 'hybrid' if 'sntrup761' in (pqc_netbsd_facts.ssh_kex_caps |
+      default('')) else 'classical-only', 'reason': 'base OpenSSH 9.6 — sntrup761x25519-sha512 is the best KEX (PQ but not NIST-standardized); pkgsrc openssh 10.5p1
+      under /usr/pkg offers mlkem via pqc_netbsd_pkgsrc_sshd', 'recommended_action': 'operator choice: base sshd (hybrid floor) or pkgsrc sshd (pq-ready)'}] }}"
+  when:
+    - pqc_netbsd_track == '10'
+    - not pqc_netbsd_pkgsrc_sshd | bool
+  tags: [policy, ssh]
+
+- name: "10.x: install pkgsrc openssh (operator choice)"
+  ansible.builtin.command: "pkgin -y install openssh"
+  args:
+    creates: /usr/pkg/sbin/sshd
+  failed_when: false
+  when:
+    - pqc_netbsd_track == '10'
+    - pqc_netbsd_pkgsrc_sshd | bool
+    - pqc_netbsd_facts.pkgin | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  tags: [policy, ssh]
+
+- name: "10.x: rc.d wiring for pkgsrc sshd"
+  ansible.builtin.template:
+    src: rc.conf.d.j2
+    dest: /etc/rc.conf.d/pkgsrc_sshd
+    mode: "0644"
+    backup: true
+  when:
+    - pqc_netbsd_track == '10'
+    - pqc_netbsd_pkgsrc_sshd | bool
+    - not (pqc_dry_run | bool)
+  tags: [policy, ssh]
+
+- name: Composite host-signature note (OpenSSH >=10.6, NetBSD 11.x)
+  ansible.builtin.debug:
+    msg: >-
+      Base OpenSSH >=10.6 enables ssh-mldsa44-ed25519 composite host
+      signatures by default (additive — sole permitted Ed25519 use);
+      ecdsa-sha2-nistp384 stays the classical signature fallback.
+  when:
+    - pqc_netbsd_facts.ssh_version | default('0', true) is version('10.6', '>=')
+  tags: [policy, ssh]
+
+- name: Audit stale KEX pins
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'ssh', 'type': 'stale_pin_audit', 'classification': 'unmeasured', 'reason': 'explicit
+      KexAlgorithms/Ciphers/MACs lines in sshd_config may pin classical KEX', 'evidence': pqc_netbsd_facts.sshd_pin_lines | default('')}] }}"
+  when: pqc_netbsd_facts.sshd_pin_lines | default('') | length > 0
+  tags: [policy, ssh]

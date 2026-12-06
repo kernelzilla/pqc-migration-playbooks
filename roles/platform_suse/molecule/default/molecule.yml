@@ -1,0 +1,39 @@
+---
+driver:
+  name: docker
+platforms:
+  - name: leap156
+    image: opensuse/leap:15.6
+    command: /bin/bash
+    pre_build_image: true
+  - name: tumbleweed
+    image: opensuse/tumbleweed
+    command: /bin/bash
+    pre_build_image: true
+provisioner:
+  name: ansible
+  config_options:
+    defaults:
+      interpreter_python: auto_silent
+  inventory:
+    group_vars:
+      all:
+        pqc_dry_run: false
+        pqc_suse_leap_obs_tls_repo: false
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - lint
+    - cleanup
+    - destroy
+    - dependency
+    - syntax
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - side_effect
+    - verify
+    - cleanup
+    - destroy

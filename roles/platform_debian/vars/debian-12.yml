@@ -1,0 +1,7 @@
+---
+# Debian 12 bookworm — digest §6
+pqc_deb_openssl_pkg_ver: "3.0.2x"
+pqc_deb_openssh_pkg_ver: "9.2p1"
+pqc_deb_backports_openssh: "1:10.0p1-7~bpo12+1"
+pqc_deb_tls_default_on: false
+pqc_deb_best_ssh_kex: sntrup761x25519-sha512 # base; mlkem via backports

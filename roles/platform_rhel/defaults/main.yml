@@ -1,0 +1,36 @@
+---
+# platform_rhel defaults — every var prefixed pqc_.
+
+pqc_enabled: true
+pqc_policy_enabled: true
+pqc_strict: false
+pqc_dry_run: false
+pqc_experimental: false
+pqc_pure_ack: false
+pqc_backup_dir: /var/backups/pqc
+
+# Per-release policy map — overridden by vars/<track>.yml.
+# Values: CONTAIN | DEFAULT:PQ | DEFAULT:TEST-PQ | assert
+pqc_rhel_policy:
+  "9.0-9.6": CONTAIN
+  "9.7": "DEFAULT:PQ"
+  "9.8": "DEFAULT:PQ"
+  "10.0": "DEFAULT:TEST-PQ"
+  "10.1-10.2": assert
+  "10.3+": assert
+
+# Extra crypto-policies .mod modules (e.g. NO-SHA1), applied BASE:MOD
+pqc_rhel_subpolicies: []
+
+# Whitelist of services allowed to restart after a policy change —
+# default [] = report-only mode; sshd restarts are always gated by
+# `sshd -t` validation.
+pqc_rhel_restart_services: []
+
+# Opt-ins
+pqc_rhel_allow_disable: false # required for NO-PQ overrides
+pqc_rhel_disable_requested: false # explicitly set DEFAULT:NO-PQ on 10.1+
+pqc_rhel_ipsec_backend: none # none | libreswan
+pqc_rhel_epel_strongswan: false # EPEL strongSwan — unsupported path
+pqc_rhel_install_liboqs: false # AppStream liboqs on 10.3+
+pqc_rhel_pkgsign_preview: false # install sq/rpm-sign only, never sign

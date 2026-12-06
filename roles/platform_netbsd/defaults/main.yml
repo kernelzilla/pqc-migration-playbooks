@@ -1,0 +1,28 @@
+---
+# platform_netbsd defaults — every var prefixed pqc_.
+
+pqc_enabled: true
+pqc_policy_enabled: true
+pqc_strict: false
+pqc_dry_run: false
+pqc_experimental: false
+pqc_pure_ack: false
+pqc_backup_dir: /var/backups/pqc
+
+# 10.x opt-ins
+pqc_netbsd_install_oqsprovider: true # pkgsrc oqs-provider 0.10.0
+pqc_netbsd_activate_oqsprovider: true # provider_sect in /etc/openssl/openssl.cnf
+pqc_netbsd_pkgsrc_sshd: false # run pkgsrc openssh 10.5p1 (mlkem) vs base sshd (sntrup761 floor)
+pqc_netbsd_prefer_pkgsrc_ssl: false # PREFER_PKGSRC=openssl — full rebuild blast radius
+
+# Optional explicit Groups pin on 11.x (verify/enforce is default)
+pqc_netbsd_pin_tls_groups: false
+pqc_netbsd_tls_groups: "X25519MLKEM768:X25519:secp384r1"
+
+# VPN — racoon is NEVER configured; strongSwan source build is opt-in
+pqc_netbsd_strongswan_source: false # build strongSwan >=6.0.2 from source
+pqc_netbsd_strongswan_version: "6.0.4"
+pqc_netbsd_rosenpass_source: false # unpackaged — source build or out-of-band PSK rotation
+
+pqc_netbsd_oqs_module: /usr/pkg/lib/ossl-modules/oqsprovider.so
+pqc_netbsd_restart_services: [] # default [] = audit-only

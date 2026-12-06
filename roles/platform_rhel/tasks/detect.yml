@@ -1,0 +1,82 @@
+---
+# Detect before configure — release track, package versions, FIPS.
+
+- name: Probe installed component versions
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "rpm -q --qf '%{VERSION}' openssl 2>/dev/null || true"
+    - "rpm -q --qf '%{VERSION}' openssh-server 2>/dev/null || true"
+    - "rpm -q --qf '%{VERSION}' gnutls 2>/dev/null || true"
+    - "rpm -q --qf '%{VERSION}' nss 2>/dev/null || true"
+    - "rpm -q --qf '%{VERSION}' libreswan 2>/dev/null || true"
+    - "rpm -q --qf '%{VERSION}' crypto-policies 2>/dev/null || true"
+    - "update-crypto-policies --show 2>/dev/null || echo ABSENT"
+    - "cat /proc/sys/crypto/fips_enabled 2>/dev/null || fips-mode-setup --check 2>/dev/null || echo 0"
+  register: pqc_rhel_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Release-track bucketing (non-overlapping)
+  vars:
+    v: "{{ ansible_distribution_version | default('0') }}"
+  ansible.builtin.set_fact:
+    pqc_rhel_release_track: >-
+      {{ '10.3+' if v is version('10.3', '>=')
+         else '10.1-10.2' if v is version('10.1', '>=')
+         else '10.0' if v is version('10.0', '>=')
+         else '9.8' if v is version('9.8', '>=')
+         else '9.7' if v is version('9.7', '>=')
+         else '9.0-9.6' if v is version('9.0', '>=')
+         else 'unsupported' }}
+
+- name: Version facts
+  ansible.builtin.set_fact:
+    pqc_rhel_openssl_ver: "{{ pqc_rhel_probe.results[0].stdout | regex_search('^[0-9][0-9A-Za-z._-]*') | default('0', true) }}"
+    pqc_rhel_openssh_ver: "{{ pqc_rhel_probe.results[1].stdout | regex_search('^[0-9][0-9A-Za-z._-]*') | default('0', true) }}"
+    pqc_rhel_gnutls_ver: "{{ pqc_rhel_probe.results[2].stdout | regex_search('^[0-9][0-9A-Za-z._-]*') | default('0', true) }}"
+    pqc_rhel_nss_ver: "{{ pqc_rhel_probe.results[3].stdout | regex_search('^[0-9][0-9A-Za-z._-]*') | default('0', true) }}"
+    pqc_rhel_libreswan_ver: "{{ pqc_rhel_probe.results[4].stdout | regex_search('^[0-9][0-9A-Za-z._-]*') | default('0', true) }}"
+    pqc_rhel_policy_before: "{{ pqc_rhel_probe.results[6].stdout | trim }}"
+    pqc_rhel_fips: "{{ pqc_rhel_probe.results[7].stdout | regex_search('1|enabled') | bool }}"
+
+- name: Capability gates
+  ansible.builtin.set_fact:
+    pqc_rhel_tls_pqc_capable: >-
+      {{ pqc_rhel_release_track in ['9.7', '9.8', '10.0', '10.1-10.2', '10.3+'] }}
+    pqc_rhel_crypto_policies_present: "{{ pqc_rhel_policy_before != 'ABSENT' }}"
+
+- name: Fail/skip when update-crypto-policies absent
+  ansible.builtin.debug:
+    msg: >-
+      update-crypto-policies not present on this {{ ansible_distribution }}
+      host — crypto-policy operations will skip-with-warning.
+  when: not pqc_rhel_crypto_policies_present | bool
+
+- name: Strict failure on missing framework
+  ansible.builtin.fail:
+    msg: "pqc_strict: update-crypto-policies required but absent."
+  when:
+    - pqc_strict | bool
+    - not pqc_rhel_crypto_policies_present | bool
+
+- name: Pure/cnsa2 profile gating
+  ansible.builtin.set_fact:
+    pqc_rhel_pure_requested: >-
+      {{ pqc_profile | default('') in ['pure', 'cnsa2'] or
+         (ansible_run_tags | default([]) | intersect(['pure_pqc']) | length > 0) }}
+    pqc_rhel_pure_allowed: >-
+      {{ pqc_pure_ack | bool and
+         pqc_rhel_release_track in ['10.1-10.2', '10.3+'] and
+         not pqc_rhel_fips | bool }}
+
+- name: Pure refused notices
+  ansible.builtin.debug:
+    msg: >-
+      pure/TEST-PQ requested but refused: {{ 'missing pqc_pure_ack' if not pqc_pure_ack | bool
+      else 'FIPS mode active — pure-PQ primitives are not FIPS-140-3 validated; keep SecP256r1MLKEM768 hybrid' if pqc_rhel_fips | bool
+      else 'release {{ pqc_rhel_release_track }} has no pure-PQ policy' }}.
+      Keeping hybrid/default selection.
+  when:
+    - pqc_rhel_pure_requested | bool
+    - not pqc_rhel_pure_allowed | bool

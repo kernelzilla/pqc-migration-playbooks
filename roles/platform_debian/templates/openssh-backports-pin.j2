@@ -1,0 +1,6 @@
+# Managed by fluxcapacitor.pqc — keep openssh tracking bookworm-backports.
+# Pin-Priority > 990 keeps the backports build preferred WITHOUT an
+# apt-mark hold (a hold would block security updates).
+Package: openssh-client openssh-server openssh-sftp-server
+Pin: release n=bookworm-backports
+Pin-Priority: 990

@@ -1,0 +1,7 @@
+---
+# Ubuntu 24.04 noble — digest §6
+pqc_deb_openssl_pkg_ver: "3.0.13"
+pqc_deb_openssh_pkg_ver: "9.6p1"
+pqc_deb_tls_default_on: false
+pqc_deb_best_ssh_kex: sntrup761x25519-sha512
+pqc_deb_notes: "TLS PQC requires oqsprovider source build; SSH sntrup761 only"

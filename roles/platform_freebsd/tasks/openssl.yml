@@ -1,0 +1,107 @@
+---
+# OpenSSL surface — 15.x verify/enforce; 14.x oqsprovider path.
+
+# ---- FreeBSD 15.x: base OpenSSL >=3.5 — verify, not enable ------------
+- name: "15.x: assert base OpenSSL >=3.5"
+  ansible.builtin.assert:
+    that:
+      - pqc_freebsd_base_openssl_ver is version('3.5', '>=')
+    fail_msg: "FreeBSD 15.x expected base OpenSSL >=3.5, found {{ pqc_freebsd_base_openssl_ver }}"
+  ignore_errors: "{{ not (pqc_strict | bool) }}"
+  when: pqc_freebsd_track == '15'
+  tags: [policy, tls, verify]
+
+- name: "15.x: assert X25519MLKEM768 + ML-KEM advertised"
+  ansible.builtin.assert:
+    that:
+      - pqc_freebsd_facts.tls_groups is search('(?i)X25519MLKEM768|mlkem')
+      - pqc_freebsd_facts.kem_algs is search('(?i)ml-?kem')
+    fail_msg: "base OpenSSL on 15.x does not advertise PQC groups/KEMs"
+  ignore_errors: "{{ not (pqc_strict | bool) }}"
+  when: pqc_freebsd_track == '15'
+  tags: [policy, tls, verify]
+
+# ---- FreeBSD 14.x: oqsprovider path -----------------------------------
+- name: "14.x: install openssl-oqsprovider (0.12.0 → liboqs 0.16.0)"
+  ansible.builtin.command: "pkg install -y openssl-oqsprovider"
+  args:
+    creates: "{{ pqc_freebsd_oqs_module }}"
+  failed_when: false
+  when:
+    - pqc_freebsd_track in ['14.4+', '14.3', '<=14.2']
+    - pqc_freebsd_install_oqsprovider | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  tags: [policy, tls]
+
+- name: "14.x: activate providers in /etc/ssl/openssl.cnf (marker block)"
+  ansible.builtin.blockinfile:
+    path: /etc/ssl/openssl.cnf
+    marker: "# {mark} fluxcapacitor.pqc oqsprovider"
+    block: "{{ lookup('template', 'openssl-cnf-providers.cnf.j2') }}"
+    backup: true
+    create: true
+  when:
+    - pqc_freebsd_track in ['14.4+', '14.3', '<=14.2']
+    - pqc_freebsd_activate_oqsprovider | bool
+    - pqc_freebsd_install_oqsprovider | bool
+    - not (pqc_dry_run | bool)
+  notify: Rollback freebsd platform
+  tags: [policy, tls]
+
+- name: "14.x: verify oqsprovider registered (list -providers works on 3.x)"
+  ansible.builtin.command: >-
+    sh -c 'openssl list -providers 2>/dev/null;
+    openssl list -kem-algorithms -provider oqsprovider 2>/dev/null | head -15 || true'
+  register: pqc_fb_oqs_check
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_freebsd_track in ['14.4+', '14.3', '<=14.2']
+  tags: [policy, tls, verify]
+
+- name: "14.x: oqsprovider validation gate (module = directive required)"
+  ansible.builtin.debug:
+    msg: >-
+      oqsprovider did not register — check
+      {{ pqc_freebsd_oqs_module }} exists and the provider_sect stanza
+      carries `module =` (the .so lives under the ports prefix, outside
+      base OpenSSL's module search dir). Rollback handler will restore
+      openssl.cnf.
+  when:
+    - pqc_freebsd_track in ['14.4+', '14.3', '<=14.2']
+    - pqc_freebsd_install_oqsprovider | bool
+    - "'oqsprovider' not in (pqc_fb_oqs_check.stdout | default(''))"
+  notify: Rollback freebsd platform
+  tags: [policy, tls]
+
+- name: "14.x: OpenSSL 3.0 EOL warning + migrate-to-15 flag"
+  ansible.builtin.debug:
+    msg: >-
+      Base OpenSSL {{ pqc_freebsd_base_openssl_ver }} (3.0.x) is
+      upstream-EOL 2026-09-07 — plan migration to FreeBSD 15.x.
+      pqc_freebsd_openssl30_eol flag is set in the report.
+  when: pqc_freebsd_openssl30_eol | bool
+  tags: [policy, tls]
+
+# ---- ports ssl=openssl35 heavy opt-in ----------------------------------
+- name: "ports ssl35 opt-in: render make.conf snippet + rebuild warning"
+  ansible.builtin.debug:
+    msg: >-
+      DEFAULT_VERSIONS += ssl=openssl35 forces ALL OpenSSL-linked ports
+      to link the 3.5 port — requires a full poudriere/pkg rebuild of
+      every affected port. This is an opt-in build strategy, never a
+      default.
+  when: pqc_freebsd_ports_ssl35 | bool
+  tags: [policy, tls]
+
+- name: "ports ssl35: line in make.conf (opt-in only)"
+  ansible.builtin.lineinfile:
+    path: /etc/make.conf
+    line: "DEFAULT_VERSIONS += ssl=openssl35"
+    create: true
+    backup: true
+  when:
+    - pqc_freebsd_ports_ssl35 | bool
+    - not (pqc_dry_run | bool)
+  tags: [policy, tls]

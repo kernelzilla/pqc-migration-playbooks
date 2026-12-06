@@ -1,0 +1,38 @@
+---
+# Rollback — remove managed artifacts; restore .bak files.
+
+- name: Remove provider stanzas (base + pkgsrc cnf)
+  ansible.builtin.blockinfile:
+    path: "{{ item }}"
+    marker: "# {mark} fluxcapacitor.pqc oqsprovider"
+    state: absent
+    backup: true
+  loop:
+    - /etc/openssl/openssl.cnf
+    - /usr/pkg/etc/openssl/openssl.cnf
+  failed_when: false
+
+- name: Remove managed rc.conf.d + swanctl artifacts
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/rc.conf.d/pkgsrc_sshd
+    - /usr/pkg/etc/swanctl/conf.d/pqc.conf
+  failed_when: false
+
+- name: Remove Groups pin stanza
+  ansible.builtin.blockinfile:
+    path: /etc/openssl/openssl.cnf
+    marker: "# {mark} fluxcapacitor.pqc tls-groups"
+    state: absent
+    backup: true
+  failed_when: false
+
+- name: Report rollback scope
+  ansible.builtin.debug:
+    msg: >-
+      NetBSD rollback: marker blocks removed; restore .bak files;
+      pkgin remove oqs-provider/openssh as desired; base sshd was never
+      stopped — the pkgsrc sshd choice is additive. racoon remains
+      disabled/contained regardless.

@@ -1,0 +1,12 @@
+[provider_sect]
+default = default_sect
+oqsprovider = oqsprovider_sect
+
+[default_sect]
+activate = 1
+
+[oqsprovider_sect]
+activate = 1
+# module = is REQUIRED — the .so lives under the ports prefix, outside
+# base OpenSSL's default module search dir.
+module = {{ pqc_freebsd_oqs_module }}

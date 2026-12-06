@@ -1,0 +1,57 @@
+---
+# Verify negotiated algorithms — never assume.
+
+- name: TLS group capability
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "openssl list -providers 2>/dev/null || true"
+    - "openssl list -kem-algorithms 2>/dev/null | head -20 || true"
+    - "openssl list -tls-groups 2>/dev/null | head -30 || openssl list -kem-algorithms -provider oqsprovider 2>/dev/null | head -20 || true"
+    - "ssh -Q kex 2>/dev/null || true"
+    - "sshd -T 2>/dev/null | grep -i '^kexalgorithms' || true"
+    - "ssh -G localhost 2>/dev/null | grep -i '^kexalgorithms' || true"
+  register: pqc_deb_verify_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Classify TLS surface
+  ansible.builtin.set_fact:
+    pqc_deb_tls_class: >-
+      {{ 'pq-ready' if (pqc_deb_verify_probe.results[2].stdout | default('') | regex_search('(?i)x25519mlkem768|mlkem'))
+         else 'hybrid' if pqc_deb_oqs_loaded | bool
+         else 'classical-only' }}
+    pqc_deb_ssh_class: >-
+      {{ 'pq-ready' if 'mlkem768x25519' in (pqc_deb_verify_probe.results[3].stdout | default(''))
+         else 'hybrid' if 'sntrup761' in (pqc_deb_verify_probe.results[3].stdout | default(''))
+         else 'classical-only' }}
+
+- name: Assert TLS PQC on capable tracks (skip-with-warning otherwise)
+  ansible.builtin.assert:
+    that:
+      - pqc_deb_tls_class == 'pq-ready'
+    fail_msg: >-
+      TLS PQC expected on {{ pqc_debian_track }} (OpenSSL {{ pqc_deb_openssl_ver }})
+      but groups do not advertise X25519MLKEM768.
+  ignore_errors: "{{ not (pqc_strict | bool) }}"
+  when: pqc_debian_tls_pqc_capable | bool
+  tags: [policy, verify]
+
+- name: Local s_client probe (best-effort)
+  ansible.builtin.command: >-
+    sh -c 'printf "" | openssl s_client -groups X25519MLKEM768 -tls1_3 -connect 127.0.0.1:443 -brief </dev/null 2>&1 | head -5 || true'
+  register: pqc_deb_sclient
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_debian_tls_pqc_capable | bool
+  tags: [policy, verify]
+
+- name: Populate platform facts
+  ansible.builtin.set_fact:
+    pqc_platform_facts: "{{ pqc_platform_facts | default({}) | combine({'tls': {'classification': pqc_deb_tls_class, 'negotiated_check_cmd': 'openssl s_client -groups
+      X25519MLKEM768 -tls1_3 -connect <host>:443 -brief', 'floor_met': pqc_deb_tls_class == 'pq-ready', 'evidence': pqc_deb_verify_probe.results[2].stdout | default('')
+      | truncate(500)}, 'ssh': {'classification': pqc_deb_ssh_class, 'negotiated_check_cmd': 'ssh -vvv -oKexAlgorithms=mlkem768x25519-sha256 <host> true', 'floor_met':
+      pqc_deb_ssh_class in ['pq-ready', 'hybrid'], 'evidence': pqc_deb_verify_probe.results[4].stdout | default('') | trim}, 'ipsec': {'classification': 'unmeasured',
+      'negotiated_check_cmd': 'see roles/vpn', 'floor_met': false}}) }}"
+  tags: [policy, verify]

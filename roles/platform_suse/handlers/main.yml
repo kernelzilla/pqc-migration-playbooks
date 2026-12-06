@@ -1,0 +1,14 @@
+---
+- name: Rollback suse platform policy
+  ansible.builtin.command: "update-crypto-policies --set {{ pqc_suse_policy_before | default('DEFAULT') }}"
+  listen: Rollback suse platform
+  changed_when: true
+  failed_when: false
+
+- name: Report tarball/repo restore
+  ansible.builtin.debug:
+    msg: >-
+      Restore: tar -C / -xzf {{ pqc_backup_dir }}/crypto-policies-<epoch>.tgz;
+      remove OBS repos via `zypper rr security-tls network-vpn` if added;
+      downgrade patched packages via `zypper in --oldpackage`.
+  listen: Rollback suse platform

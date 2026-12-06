@@ -1,0 +1,21 @@
+---
+# platform_debian defaults — every var prefixed pqc_.
+
+pqc_enabled: true
+pqc_policy_enabled: true
+pqc_strict: false
+pqc_dry_run: false
+pqc_experimental: false
+pqc_pure_ack: false
+pqc_backup_dir: /var/backups/pqc
+
+# Opt-ins — heavy/slow paths are never default
+pqc_debian_build_oqsprovider: false # source build on OpenSSL <3.5 tracks (noble/bookworm)
+pqc_debian_bookworm_backports: true # non-disruptive openssh upgrade on Debian 12
+pqc_debian_fix_tls_pins: false # opt-in mutation of curve pins (audit always runs)
+pqc_debian_restart_services: [] # whitelist; default [] = report-only
+
+# Version floors per track live in vars/<track>.yml
+pqc_debian_oqsprovider_version: "0.12.0"
+pqc_debian_liboqs_version: "0.16.0"
+pqc_debian_oqs_prefix: /usr/local

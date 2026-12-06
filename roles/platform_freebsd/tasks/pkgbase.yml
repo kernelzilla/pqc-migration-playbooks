@@ -1,0 +1,41 @@
+---
+# pkgbase handling (15.x) — base as FreeBSD-* packages; lock/unlock is
+# opt-in; updates use pkg upgrade, not freebsd-update.
+
+- name: pkgbase detection result
+  ansible.builtin.debug:
+    msg: >-
+      This is a pkgbase system ({{ pqc_freebsd_facts.base_openssl }}
+      resolves to a FreeBSD-* package). Base updates go through
+      `pkg upgrade` of the FreeBSD-* set, not freebsd-update.
+  tags: [policy]
+
+- name: Opt-in pkg lock on base crypto packages
+  ansible.builtin.command: "pkg lock -y {{ item }}"
+  loop: [FreeBSD-openssl, FreeBSD-openssh]
+  changed_when: true
+  failed_when: false
+  when:
+    - pqc_freebsd_pkgbase_lock | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  tags: [policy]
+
+- name: Non-pkgbase base-update guidance
+  ansible.builtin.debug:
+    msg: >-
+      Base updates via `freebsd-update fetch/install`; packages via
+      `pkg upgrade`. The role never runs them implicitly —
+      pqc_freebsd_run_pkg_upgrade is the opt-in.
+  when: not (pqc_freebsd_facts.pkgbase | default(false) | bool)
+  tags: [policy]
+
+- name: Opt-in pkg upgrade (never implicit)
+  ansible.builtin.command: "pkg upgrade -y"
+  when:
+    - pqc_freebsd_run_pkg_upgrade | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  changed_when: true
+  failed_when: false
+  tags: [policy]

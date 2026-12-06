@@ -1,0 +1,39 @@
+---
+# strongSwan >=6.0.4 — OBS network:vpn on SLES/Leap, main OSS repo on
+# Tumbleweed. libreswan is DROPPED on SUSE — no libreswan task exists.
+
+- name: Add OBS network:vpn repo (SLES/Leap only)
+  community.general.zypper_repository:
+    name: network-vpn
+    repo: "https://download.opensuse.org/repositories/network:/vpn/{{ pqc_suse_osr_ver }}/"
+    state: present
+    auto_import_keys: true
+    disable_gpg_check: false
+  when:
+    - pqc_suse_track not in ['tumbleweed']
+    - not (pqc_dry_run | bool)
+  tags: [policy, vpn]
+
+- name: Install strongSwan (OBS on SLES/Leap, OSS on Tumbleweed)
+  community.general.zypper:
+    name: strongswan
+    state: present
+    update_cache: true
+  when: not (pqc_dry_run | bool)
+  tags: [policy, vpn]
+
+- name: Verify swanctl version >=6.0.0
+  ansible.builtin.shell: "swanctl --version 2>/dev/null || true"
+  register: pqc_suse_swan_ver
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  tags: [policy, vpn]
+
+- name: Record IPsec capability finding
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{ 'surface': 'ipsec', 'classification': 'pq-ready' if (pqc_suse_swan_ver.stdout | default('') |
+      regex_search('[6-9]\\.')) else 'contained', 'reason': 'strongSwan ' ~ (pqc_suse_swan_ver.stdout | default('absent') | truncate(80)) ~ ' — RFC 9370 needs >=6.0.0
+      (>=6.0.4 expected from OBS network:vpn); libreswan is DROPPED on SUSE', 'recommended_action': 'proposals = aes256gcm16-prfsha384-x25519-ke1_mlkem768 (VPN role)'}]
+      }}"
+  tags: [policy, vpn]

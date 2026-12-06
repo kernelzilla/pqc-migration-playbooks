@@ -1,0 +1,98 @@
+---
+# Verify — negotiated algorithms, not config contents. All assertions
+# skip-with-warning on incapable releases unless pqc_strict.
+
+- name: Capture post-change policy state
+  ansible.builtin.command: "update-crypto-policies --show"
+  register: pqc_rhel_policy_after
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_rhel_crypto_policies_present | bool
+
+- name: Assert policy == target (capable tracks only)
+  ansible.builtin.assert:
+    that:
+      - pqc_rhel_policy_after.stdout | trim == pqc_rhel_policy_target_full
+    fail_msg: >-
+      active crypto-policy '{{ pqc_rhel_policy_after.stdout }}' != target
+      '{{ pqc_rhel_policy_target_full }}'
+  ignore_errors: "{{ not (pqc_strict | bool) }}"
+  when:
+    - pqc_rhel_crypto_policies_present | bool
+    - pqc_rhel_policy_target not in ['CONTAIN', 'assert']
+    - pqc_rhel_release_track in ['9.7', '9.8', '10.0']
+  tags: [policy, verify]
+
+- name: 10.1+ assert — policy not NO-PQ, groups advertise hybrid
+  ansible.builtin.shell: "openssl list -tls-groups 2>/dev/null | head -30 || true"
+  register: pqc_rhel_tls_groups
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_rhel_release_track in ['10.1-10.2', '10.3+']
+
+- name: 10.1+ assert hybrid group present
+  ansible.builtin.assert:
+    that:
+      - pqc_rhel_tls_groups.stdout is search('X25519MLKEM768|x25519_mlkem768|SecP256r1MLKEM768')
+      - not (pqc_rhel_policy_before | trim) is search(':NO-PQ$')
+    fail_msg: "X25519MLKEM768 not advertised or NO-PQ policy active"
+  ignore_errors: "{{ not (pqc_strict | bool) }}"
+  when: pqc_rhel_release_track in ['10.1-10.2', '10.3+']
+  tags: [policy, verify]
+
+- name: KEM algorithms probe (OpenSSL 3.5+)
+  ansible.builtin.shell: "openssl list -kem-algorithms 2>/dev/null | head -30 || true"
+  register: pqc_rhel_kem_algs
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_rhel_tls_pqc_capable | bool
+
+- name: Assert ML-KEM present
+  ansible.builtin.assert:
+    that:
+      - pqc_rhel_kem_algs.stdout is search('(?i)ml-?kem')
+    fail_msg: "openssl list -kem-algorithms shows no ML-KEM"
+  ignore_errors: "{{ not (pqc_strict | bool) }}"
+  when:
+    - pqc_rhel_tls_pqc_capable | bool
+    - pqc_rhel_openssl_ver is version('3.5', '>=')
+  tags: [policy, verify]
+
+- name: SSH KEX capability + effective order
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "ssh -Q kex 2>/dev/null || true"
+    - "sshd -T 2>/dev/null | grep -i '^kexalgorithms' || true"
+  register: pqc_rhel_ssh_kex
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  tags: [policy, verify, ssh]
+
+- name: Local TLS probe endpoint (best-effort negotiated check)
+  ansible.builtin.command: >-
+    sh -c '(openssl s_server -accept 44433 -cert /etc/pki/tls/certs/localhost.crt
+    -key /etc/pki/tls/private/localhost.key -www >/dev/null 2>&1 &
+    sleep 1; printf "" | openssl s_client -groups X25519MLKEM768 -tls1_3
+    -connect 127.0.0.1:44433 -brief </dev/null 2>&1; kill %1 2>/dev/null) || echo PROBE-UNAVAILABLE'
+  register: pqc_rhel_sclient
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_rhel_tls_pqc_capable | bool
+  tags: [policy, verify]
+
+- name: Record verification evidence into platform facts
+  ansible.builtin.set_fact:
+    pqc_platform_facts: "{{ pqc_platform_facts | default({}) | combine({'tls': {'classification': 'pq-ready' if (pqc_rhel_tls_groups.stdout | default('') | regex_search('(?i)mlkem'))
+      else ('hybrid' if pqc_rhel_release_track in ['9.7', '9.8'] else 'contained'), 'negotiated_check_cmd': 'openssl s_client -groups X25519MLKEM768 -tls1_3 -connect
+      <host>:443 -brief', 'floor_met': pqc_rhel_tls_pqc_capable | bool, 'evidence': pqc_rhel_tls_groups.stdout | default('') | truncate(500)}, 'ssh': {'classification':
+      'pq-ready' if 'mlkem768x25519' in (pqc_rhel_ssh_kex.results[0].stdout | default('')) else 'hybrid' if 'sntrup761' in (pqc_rhel_ssh_kex.results[0].stdout | default(''))
+      else 'classical-only', 'negotiated_check_cmd': 'ssh -vvv -oKexAlgorithms=mlkem768x25519-sha256 <host> true', 'floor_met': 'sntrup761' in (pqc_rhel_ssh_kex.results[0].stdout
+      | default('')) or 'mlkem' in (pqc_rhel_ssh_kex.results[0].stdout | default('')), 'evidence': (pqc_rhel_ssh_kex.results[1].stdout | default('')) | trim}, 'ipsec':
+      {'classification': 'pq-ready' if pqc_rhel_libreswan_ver is version('5.4', '>=') else 'contained', 'negotiated_check_cmd': 'ipsec whack --status | grep -i ml_kem',
+      'floor_met': pqc_rhel_libreswan_ver is version('5.4', '>=')}}) }}"
+  tags: [policy, verify]

@@ -1,0 +1,15 @@
+#!/bin/sh
+# PROVIDE: rosenpass
+# REQUIRE: NETWORKING wireguard
+# KEYWORD: shutdown
+# Managed by fluxcapacitor.pqc — rosenpass rotates the wg PresharedKey.
+# Needs TWO UDP ports: rp handshake + wg data.
+. /etc/rc.subr
+name=rosenpass
+rcvar=rosenpass_enable
+command=/usr/local/bin/rp
+command_args="exchange-server /usr/local/etc/rosenpass/wg0.toml"
+pidfile=/var/run/${name}.pid
+load_rc_config $name
+: ${rosenpass_enable:="NO"}
+run_rc_command "$1"

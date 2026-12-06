@@ -1,0 +1,9 @@
+# Managed by fluxcapacitor.pqc — SSH-only PQC subpolicy for RHEL <=9.6.
+# Enables sntrup761x25519-sha512 KEX (PQ but not NIST-standardized).
+# No TLS PQC exists on OpenSSL <3.5 — this module is SSH-only.
+sign = *
+cipher = *
+mac = *
+group = *
+key_exchange = X25519-MLKEM768 SNTRUP761X25519+SHA512 ECDHE-PSK-X25519 X25519 X448 X25519-SNTRUP761
+protocol = TLS1.2 TLS1.3

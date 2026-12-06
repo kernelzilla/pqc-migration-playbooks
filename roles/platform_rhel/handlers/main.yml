@@ -1,0 +1,15 @@
+---
+# Rollback — restore previous policy, then the tarball backup.
+
+- name: Rollback to previous crypto-policy
+  ansible.builtin.command: "update-crypto-policies --set {{ pqc_rhel_policy_before | default('DEFAULT') }}"
+  listen: Rollback platform policy
+  changed_when: true
+  failed_when: false
+
+- name: Report tarball restore command
+  ansible.builtin.debug:
+    msg: >-
+      Full restore: tar -C / -xzf {{ pqc_backup_dir }}/crypto-policies-<epoch>.tgz
+      then update-crypto-policies --set '{{ pqc_rhel_policy_before | default("DEFAULT") }}'.
+  listen: Rollback platform policy

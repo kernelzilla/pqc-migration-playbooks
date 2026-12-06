@@ -1,0 +1,164 @@
+---
+# OpenSSL surface — 11.x verify/enforce (+optional Groups pin);
+# 10.x pkgsrc oqs-provider 0.10.0 path. NetBSD base cnf lives at
+# /etc/openssl/openssl.cnf (NOT /etc/ssl/); pkgsrc daemons read
+# /usr/pkg/etc/openssl/openssl.cnf — detect linkage per daemon.
+
+# ---- NetBSD 11.x -------------------------------------------------------
+- name: "11.x: assert base OpenSSL >=3.5"
+  ansible.builtin.assert:
+    that:
+      - pqc_netbsd_facts.base_openssl is version('3.5', '>=')
+    fail_msg: "NetBSD 11.x expected base OpenSSL >=3.5, found {{ pqc_netbsd_facts.base_openssl }}"
+  ignore_errors: "{{ not (pqc_strict | bool) }}"
+  when: pqc_netbsd_track == '11'
+  tags: [policy, tls, verify]
+
+- name: "11.x: assert X25519MLKEM768 + ML-KEM"
+  ansible.builtin.assert:
+    that:
+      - pqc_netbsd_facts.tls_groups is search('(?i)X25519MLKEM768|mlkem')
+      - pqc_netbsd_facts.kem_algs is search('(?i)ml-?kem')
+    fail_msg: "base OpenSSL on 11.x does not advertise PQC"
+  ignore_errors: "{{ not (pqc_strict | bool) }}"
+  when: pqc_netbsd_track == '11'
+  tags: [policy, tls, verify]
+
+- name: "11.x: optional explicit Groups pin"
+  ansible.builtin.blockinfile:
+    path: /etc/openssl/openssl.cnf
+    marker: "# {mark} fluxcapacitor.pqc tls-groups"
+    block: |
+      [openssl_init]
+      ssl_conf = ssl_sect
+      [ssl_sect]
+      system_default = system_default_sect
+      [system_default_sect]
+      Groups = {{ pqc_netbsd_tls_groups }}
+    backup: true
+  when:
+    - pqc_netbsd_track == '11'
+    - pqc_netbsd_pin_tls_groups | bool
+    - not (pqc_dry_run | bool)
+  tags: [policy, tls]
+
+# ---- NetBSD 10.x: pkgsrc oqs-provider ----------------------------------
+- name: "10.x: install oqs-provider (0.10.0)"
+  ansible.builtin.command: "pkgin -y install oqs-provider"
+  args:
+    creates: "{{ pqc_netbsd_oqs_module }}"
+  # No `changed_when: true` — under ansible-core 2.21 a `creates:` skip
+  # still reports changed when the task forces it. Default semantics are
+  # already correct: changed iff the command actually ran.
+  failed_when: false
+  when:
+    - pqc_netbsd_track == '10'
+    - pqc_netbsd_install_oqsprovider | bool
+    - pqc_netbsd_facts.pkgin | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  tags: [policy, tls]
+
+- name: "10.x: detect which openssl.cnf each TLS daemon reads (ldd, never assume)"
+  # Folded scalar collapses newlines to spaces — every statement below
+  # MUST terminate with ';' or '&&'/'||' so the one-line result parses.
+  ansible.builtin.command: >-
+    sh -c 'for b in nginx apachectl httpd haproxy lighttpd postfix; do
+    p=$(command -v $b 2>/dev/null) || continue;
+    ldd "$p" 2>/dev/null | grep -q "/usr/pkg/lib/libssl" && { echo "$b:pkgsrc"; continue; };
+    ldd "$p" 2>/dev/null | grep -q "libssl" && echo "$b:builtin"; done || true'
+  register: pqc_nb_ssl_linkage
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_netbsd_track == '10'
+  tags: [policy, tls]
+
+- name: "10.x: provider stanza in base cnf (builtin-linked daemons)"
+  ansible.builtin.blockinfile:
+    path: /etc/openssl/openssl.cnf
+    marker: "# {mark} fluxcapacitor.pqc oqsprovider"
+    block: "{{ lookup('template', 'openssl-cnf-providers.cnf.j2') }}"
+    backup: true
+    create: true
+    # openssl_conf must live in the unnamed default section (before the
+    # first [section] header) — insert the block at BOF or it is inert.
+    insertbefore: BOF
+  register: pqc_nb_cnf_base
+  when:
+    - pqc_netbsd_track == '10'
+    - pqc_netbsd_activate_oqsprovider | bool
+    - pqc_netbsd_install_oqsprovider | bool
+    - not (pqc_dry_run | bool)
+  tags: [policy, tls]
+
+- name: "10.x: provider stanza in pkgsrc cnf (pkgsrc-linked daemons)"
+  ansible.builtin.blockinfile:
+    path: /usr/pkg/etc/openssl/openssl.cnf
+    marker: "# {mark} fluxcapacitor.pqc oqsprovider"
+    block: "{{ lookup('template', 'openssl-cnf-providers.cnf.j2') }}"
+    backup: true
+    create: true
+    insertbefore: BOF
+  register: pqc_nb_cnf_pkgsrc
+  when:
+    - pqc_netbsd_track == '10'
+    - pqc_netbsd_activate_oqsprovider | bool
+    - pqc_netbsd_install_oqsprovider | bool
+    - pqc_nb_ssl_linkage.stdout | default('') is search(':pkgsrc')
+    - not (pqc_dry_run | bool)
+  tags: [policy, tls]
+
+- name: "10.x: verify provider registered"
+  ansible.builtin.command: >-
+    sh -c 'openssl list -providers 2>/dev/null;
+    openssl list -kem-algorithms -provider oqsprovider 2>/dev/null | head -15 || true'
+  register: pqc_nb_oqs_check
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_netbsd_track == '10'
+  tags: [policy, tls, verify]
+
+- name: "10.x: queue rollback when provider activation fails verification"
+  ansible.builtin.command: "true"
+  changed_when: true
+  when:
+    - pqc_netbsd_track == '10'
+    - not (pqc_dry_run | bool)
+    - (pqc_nb_cnf_base.changed | default(false)) or (pqc_nb_cnf_pkgsrc.changed | default(false))
+    - pqc_nb_oqs_check.stdout | default('') is not search('oqsprovider')
+  notify: Rollback netbsd platform
+  tags: [policy, tls]
+
+- name: "10.x: linkage map finding"
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'tls', 'type': 'linkage_map', 'reason': 'pkgsrc linkage is MIXED — builtin-linked daemons
+      read /etc/openssl/openssl.cnf, pkgsrc-linked read /usr/pkg/etc/openssl/openssl.cnf; provider stanza must land in every cnf a TLS daemon reads', 'evidence':
+      pqc_nb_ssl_linkage.stdout | default('')}] }}"
+  when: pqc_netbsd_track == '10'
+  tags: [policy, tls]
+
+- name: "10.x: PREFER_PKGSRC heavy opt-in note"
+  ansible.builtin.debug:
+    msg: >-
+      pqc_netbsd_prefer_pkgsrc_ssl=false — PREFER_PKGSRC=openssl in
+      mk.conf + a full pkgsrc rebuild is the heavier opt-in path
+      (documented; staged only when enabled). Rebuild blast radius: all
+      OpenSSL-linked pkgsrc binaries.
+  when:
+    - pqc_netbsd_track == '10'
+    - not pqc_netbsd_prefer_pkgsrc_ssl | bool
+  tags: [policy, tls]
+
+- name: "10.x: stage mk.conf PREFER_PKGSRC (opt-in only)"
+  ansible.builtin.lineinfile:
+    path: /etc/mk.conf
+    line: "PREFER_PKGSRC=openssl"
+    create: true
+    backup: true
+  when:
+    - pqc_netbsd_track == '10'
+    - pqc_netbsd_prefer_pkgsrc_ssl | bool
+    - not (pqc_dry_run | bool)
+  tags: [policy, tls]

@@ -1,0 +1,6 @@
+---
+# openSUSE Leap 15.6 — digest §6
+pqc_suse_openssl_expected: "3.1.x"
+pqc_suse_openssh_expected: "9.6p1"
+pqc_suse_tls_pqc: false
+pqc_suse_notes: "TLS PQC only via OBS security:tls (experimental/unsupported, openssl-3 3.5.3)"

@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  author: fluxcapacitor.pqc
+  description: FreeBSD 14.x/15.x platform PQC layer (base OpenSSL/OpenSSH, ports oqsprovider, strongSwan/Rosenpass)
+  license: Apache-2.0
+  min_ansible_version: "2.16"
+  platforms:
+    - name: FreeBSD
+      versions: ["all"]
+  galaxy_tags: [pqc, freebsd, bsd, security]
+dependencies: []

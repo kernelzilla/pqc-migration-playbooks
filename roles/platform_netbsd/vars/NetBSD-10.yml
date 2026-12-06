@@ -1,0 +1,6 @@
+---
+# NetBSD 10.x floors — digest §6
+pqc_nb_base_openssl: "3.0.21"
+pqc_nb_oqs_pkg: oqs-provider # 0.10.0, module /usr/pkg/lib/ossl-modules/
+pqc_nb_base_openssh: "9.6" # sntrup761 floor
+pqc_nb_pkgsrc_openssh: "10.5p1" # mlkem via /usr/pkg

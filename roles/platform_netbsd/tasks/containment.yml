@@ -1,0 +1,16 @@
+---
+# Containment + normalized pqc_surfaces for unfixable surfaces.
+
+- name: TLS containment on 10.x without oqs-provider
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'tls', 'classification': 'classical-only', 'reason': 'base OpenSSL {{ pqc_netbsd_facts.base_openssl
+      }} <3.5 and oqs-provider not installed/active', 'recommended_action': 'pkgin install oqs-provider + provider_sect stanza (role defaults do this)'}] }}"
+  when:
+    - pqc_netbsd_track == '10'
+    - not (pqc_netbsd_install_oqsprovider | bool)
+  tags: [policy, contain]
+
+- name: cgd/ZFS at-rest note
+  ansible.builtin.debug:
+    msg: "cgd(4)/ZFS at-rest encryption is symmetric-only — no PQ migration needed."
+  tags: [policy, contain]

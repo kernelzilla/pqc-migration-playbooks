@@ -1,0 +1,86 @@
+---
+# Detect — track bucket, component versions, capability flags.
+
+- name: Probe component versions
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "dpkg-query -W -f='${Version}' openssl 2>/dev/null || openssl version | awk '{print $2}' || true"
+    - "dpkg-query -W -f='${Version}' openssh-server 2>/dev/null || true"
+    - "dpkg-query -W -f='${Version}' openssh-client 2>/dev/null || true"
+    - "dpkg-query -W -f='${Version}' libgnutls30 2>/dev/null || true"
+    - "ssh -V 2>&1 | awk '{print $1}' || true"
+    - "openssl list -providers 2>/dev/null || true"
+  register: pqc_deb_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Track bucket (one vars file per supported release)
+  vars:
+    rel: "{{ ansible_distribution_release | default('') }}"
+    ver: "{{ ansible_distribution_version | default('') }}"
+  ansible.builtin.set_fact:
+    pqc_debian_track: >-
+      {{ 'ubuntu-24.04' if ansible_distribution == 'Ubuntu' and ver is version('24.04', '>=') and ver is version('25.04', '<')
+         else 'ubuntu-25.10' if ansible_distribution == 'Ubuntu' and ver is version('25.10', '>=') and ver is version('26.04', '<')
+         else 'ubuntu-26.04' if ansible_distribution == 'Ubuntu' and ver is version('26.04', '>=')
+         else 'debian-12' if rel == 'bookworm'
+         else 'debian-13' if rel == 'trixie'
+         else 'debian-14' if rel in ['forky', 'testing'] or (ansible_distribution == 'Debian' and ver is version('14', '>='))
+         else 'untracked' }}
+
+- name: Load per-track vars file (post-bucket)
+  ansible.builtin.include_vars: "{{ pqc_debian_track }}.yml"
+  when: pqc_debian_track != 'untracked'
+  failed_when: false
+
+- name: Version facts
+  ansible.builtin.set_fact:
+    pqc_deb_openssl_ver: "{{ pqc_deb_probe.results[0].stdout | trim | regex_search('\\d+\\.\\d+\\.\\d+\\w*') | default('0.0.0') }}"
+    pqc_deb_openssh_ver: "{{ pqc_deb_probe.results[1].stdout | trim | regex_search('\\d+\\.\\d+p?\\d*') | default('0') }}"
+    pqc_deb_gnutls_ver: "{{ pqc_deb_probe.results[3].stdout | trim | regex_search('\\d+\\.\\d+\\.\\d+') | default('0') }}"
+    pqc_deb_providers: "{{ pqc_deb_probe.results[5].stdout | default('') }}"
+
+- name: Capability gates
+  ansible.builtin.set_fact:
+    pqc_debian_tls_pqc_capable: "{{ pqc_deb_openssl_ver is version('3.5', '>=') }}"
+    pqc_deb_oqs_loaded: "{{ 'oqsprovider' in (pqc_deb_providers | default('')) }}"
+
+- name: Untracked release warning
+  ansible.builtin.debug:
+    msg: >-
+      '{{ ansible_distribution }} {{ ansible_distribution_version }}' is
+      not a tracked Debian-family release for this role — skipping with
+      warning (untracked). Set pqc_strict to fail instead.
+  when: pqc_debian_track == 'untracked'
+
+- name: Strict failure on untracked release
+  ansible.builtin.fail:
+    msg: "pqc_strict: untracked release {{ ansible_distribution }} {{ ansible_distribution_version }}."
+  when:
+    - pqc_strict | bool
+    - pqc_debian_track == 'untracked'
+
+- name: Audit classical-curve pins (read-only, always runs)
+  ansible.builtin.command: >-
+    sh -c 'grep -rEn "ssl_ecdh_curve|SSLOpenSSLConfCmd.*Curves|tls_eecdh_auto_curves|set_ecdh_curve|KexAlgorithms"
+    /etc/nginx /etc/apache2 /etc/postfix /etc/ssh 2>/dev/null | grep -v "^Binary" | head -40 || true'
+  register: pqc_deb_curve_pins
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Record pin findings
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'tls', 'type': 'curve_pin_audit', 'classification': 'unmeasured', 'reason': 'pinned
+      classical curve/KEX lines silently kill PQC (digest 7.1) — audit before enabling', 'evidence': pqc_deb_curve_pins.stdout | default('') | truncate(2000)}] }}"
+  when: pqc_deb_curve_pins.stdout | default('') | length > 0
+  tags: [policy, tls]
+
+- name: WarnWeakCrypto surface note (OpenSSH >=10.1 tracks)
+  ansible.builtin.debug:
+    msg: >-
+      OpenSSH >=10.1 WarnWeakCrypto will warn on non-PQ KEX use —
+      findings will appear in the platform report.
+  when: pqc_deb_openssh_ver is version('10.1', '>=')
+  tags: [policy, ssh]

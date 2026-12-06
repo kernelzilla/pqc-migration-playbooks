@@ -1,0 +1,44 @@
+---
+- name: Gate check
+  when:
+    - pqc_enabled | bool
+    - pqc_policy_enabled | bool
+    - ansible_distribution == 'NetBSD'
+  block:
+    - name: Facts first
+      ansible.builtin.include_tasks: facts.yml
+      tags: [policy]
+
+    - name: Load release vars
+      ansible.builtin.include_vars: "NetBSD-{{ pqc_netbsd_major }}.yml"
+      when: pqc_netbsd_major is defined
+      failed_when: false
+
+    - name: OpenSSL surface
+      ansible.builtin.include_tasks: openssl.yml
+      tags: [policy, tls]
+
+    - name: OpenSSH surface
+      ansible.builtin.include_tasks: openssh.yml
+      tags: [policy, ssh]
+
+    - name: TLS services audit
+      ansible.builtin.include_tasks: tls_services.yml
+      tags: [policy, tls]
+
+    - name: VPN (racoon containment + opt-in strongSwan source build)
+      ansible.builtin.include_tasks: vpn.yml
+      tags: [policy, vpn, contain]
+
+    - name: Containment
+      ansible.builtin.include_tasks: containment.yml
+      tags: [policy, contain]
+
+    - name: Register platform results
+      ansible.builtin.include_tasks: register.yml
+      tags: [policy, verify]
+
+- name: Role disabled / wrong family notice
+  ansible.builtin.debug:
+    msg: "platform_netbsd skipped: pqc_enabled={{ pqc_enabled }}, distribution={{ ansible_distribution }}."
+  when: not (pqc_enabled | bool and pqc_policy_enabled | bool and ansible_distribution == 'NetBSD')

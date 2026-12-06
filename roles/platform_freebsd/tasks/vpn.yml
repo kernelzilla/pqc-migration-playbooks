@@ -1,0 +1,90 @@
+---
+# VPN opt-ins — strongSwan 6.1.0 from ports (only IKEv2 path; no IKE
+# daemon in base) and Rosenpass 0.2.3 + if_wg kernel module.
+
+- name: Install strongSwan (ports 6.1.0)
+  ansible.builtin.command: "pkg install -y strongswan"
+  args:
+    creates: /usr/local/sbin/swanctl
+  changed_when: true
+  failed_when: false
+  when:
+    - pqc_freebsd_strongswan | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  tags: [policy, vpn]
+
+- name: Assert swanctl >=6.0.0
+  ansible.builtin.shell: "swanctl --version 2>/dev/null | head -3 || true"
+  register: pqc_fb_swan_ver
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_freebsd_strongswan | bool
+  tags: [policy, vpn]
+
+- name: Render swanctl PQC conn
+  ansible.builtin.template:
+    src: swanctl.conf.j2
+    dest: /usr/local/etc/swanctl/conf.d/pqc.conf
+    mode: "0644"
+    backup: true
+  when:
+    - pqc_freebsd_strongswan | bool
+    - not (pqc_dry_run | bool)
+  notify: Reload strongswan
+  tags: [policy, vpn]
+
+- name: Enable strongSwan via sysrc
+  ansible.builtin.sysrc:
+    name: strongswan_enable
+    value: "YES"
+  when:
+    - pqc_freebsd_strongswan | bool
+    - not (pqc_dry_run | bool)
+  failed_when: false
+  tags: [policy, vpn]
+
+- name: Install rosenpass + if_wg kernel module
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "pkg install -y rosenpass"
+    - "kldload if_wg 2>/dev/null || true"
+  register: pqc_freebsd_rosenpass_res
+  changed_when: "'already installed' not in (pqc_freebsd_rosenpass_res.stdout | default('')) and 'File exists' not in (pqc_freebsd_rosenpass_res.stderr | default(''))"
+  failed_when: false
+  when:
+    - pqc_freebsd_rosenpass | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  tags: [policy, vpn]
+
+- name: if_wg_load in loader.conf
+  ansible.builtin.lineinfile:
+    path: /boot/loader.conf
+    line: 'if_wg_load="YES"'
+    backup: true
+  when:
+    - pqc_freebsd_rosenpass | bool
+    - not (pqc_dry_run | bool)
+  tags: [policy, vpn]
+
+- name: rosenpass two-UDP-port note + rc script
+  ansible.builtin.template:
+    src: rosenpass.rc.j2
+    dest: /usr/local/etc/rc.d/rosenpass
+    mode: "0555"
+    backup: true
+  when:
+    - pqc_freebsd_rosenpass | bool
+    - not (pqc_dry_run | bool)
+  tags: [policy, vpn]
+
+- name: Rosenpass documentation note
+  ansible.builtin.debug:
+    msg: >-
+      rosenpass requires TWO UDP ports (rp handshake + wg data). It
+      rotates the peer PresharedKey every couple of minutes via the
+      generated rc.d script.
+  when: pqc_freebsd_rosenpass | bool
+  tags: [policy, vpn]

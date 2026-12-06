@@ -1,0 +1,33 @@
+---
+# Containment — surfaces that cannot reach PQC on this release get a
+# normalized pqc_surfaces[] entry consumed by verify/pqc-report.sh.
+
+- name: TLS containment on <=14.x without oqsprovider
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'tls', 'classification': 'classical-only', 'reason': 'base OpenSSL {{ pqc_freebsd_base_openssl_ver
+      }} <3.5 and oqsprovider not active — TLS PQC unavailable', 'recommended_action': 'install+activate security/openssl-oqsprovider or migrate to FreeBSD 15.x'}]
+      }}"
+  when:
+    - pqc_freebsd_track in ['14.4+', '14.3', '<=14.2']
+    - not (pqc_freebsd_install_oqsprovider | bool)
+  tags: [policy, contain]
+
+- name: "<=14.2 blanket contain"
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'platform', 'classification': 'contained', 'reason': 'FreeBSD <=14.2 — OpenSSH <=9.8
+      (sntrup761 floor only) and OpenSSL 3.0.x; all TLS classical', 'recommended_action': 'upgrade to 14.4+ (OpenSSH 10.0p2 base) or 15.x'}] }}"
+  when: pqc_freebsd_track == '<=14.2'
+  tags: [policy, contain]
+
+- name: Kerberos/PKINIT adjacency note
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'identity', 'classification': 'unmeasured', 'reason': 'Kerberos/PKINIT PQC is unsolved
+      upstream — documented lateral risk', 'recommended_action': 'see docs/containment.md'}] }}"
+  tags: [policy, contain]
+
+- name: GELI/ZFS at-rest note
+  ansible.builtin.debug:
+    msg: >-
+      GELI/ZFS at-rest encryption is symmetric-only (AES-256 ≈ 128-bit
+      post-Grover) — no PQ migration needed. Recorded for completeness.
+  tags: [policy, contain]

@@ -1,0 +1,5 @@
+---
+# FreeBSD 15.x floors — digest §6
+pqc_fb_base_openssl_floor: "3.5" # 3.5.x in base
+pqc_fb_base_openssh_floor: "10.0" # 10.0p2 in base
+pqc_fb_notes: "default-on: verify + enforce + remove stale pins"

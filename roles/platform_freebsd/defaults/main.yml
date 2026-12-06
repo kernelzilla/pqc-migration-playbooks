@@ -1,0 +1,28 @@
+---
+# platform_freebsd defaults — every var prefixed pqc_.
+
+pqc_enabled: true
+pqc_policy_enabled: true
+pqc_strict: false
+pqc_dry_run: false
+pqc_experimental: false
+pqc_pure_ack: false
+pqc_backup_dir: /var/backups/pqc
+
+# Track behavior opt-ins
+pqc_freebsd_remove_stale_pins: true # default true on 15.x — comment out non-mlkem-first KexAlgorithms pins
+pqc_freebsd_fix_tls_pins: false # opt-in mutation of ssl_ecdh_curve-style pins
+pqc_freebsd_restart_services: [] # default [] = audit-and-report only
+pqc_freebsd_install_oqsprovider: true # 14.x: install security/openssl-oqsprovider
+pqc_freebsd_activate_oqsprovider: true # 14.x: blockinfile provider_sect in /etc/ssl/openssl.cnf
+
+# Heavy opt-ins — never default
+pqc_freebsd_ports_ssl35: false # DEFAULT_VERSIONS ssl=openssl35/36 — full poudriere rebuild blast radius
+pqc_freebsd_run_pkg_upgrade: false # never run freebsd-update/pkg upgrade implicitly
+pqc_freebsd_pkgbase_lock: false # pkg lock/unlock on pkgbase systems
+pqc_freebsd_strongswan: false # pkg install strongswan >=6.0.0
+pqc_freebsd_rosenpass: false # pkg install rosenpass + if_wg loader config
+
+# oqsprovider paths (ports prefix)
+pqc_freebsd_oqs_module: /usr/local/lib/ossl-modules/oqsprovider.so
+pqc_freebsd_oqs_group: x25519_mlkem768 # oqsprovider naming; enumerate at runtime, don't hardcode blindly

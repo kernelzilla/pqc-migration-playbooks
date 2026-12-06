@@ -1,0 +1,7 @@
+---
+# SLES 15 SP7 — digest §6; PQC arrives via SUSE-RU-2026:4110-1
+pqc_suse_openssl_expected: "3.5.0"
+pqc_suse_openssh_expected: "9.6p1"
+pqc_suse_tls_pqc: true
+pqc_suse_pq_policy: "DEFAULT:PQ"
+pqc_suse_notes: "maintenance update SUSE-RU-2026:4110-1 provides OpenSSL 3.5.0 + mlkem768x25519 policy mapping"

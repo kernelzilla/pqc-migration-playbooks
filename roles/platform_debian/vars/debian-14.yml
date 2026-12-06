@@ -1,0 +1,7 @@
+---
+# Debian 14 forky — digest §6
+pqc_deb_openssl_pkg_ver: "3.6.5"
+pqc_deb_openssh_pkg_ver: "10.6p2"
+pqc_deb_tls_default_on: true
+pqc_deb_best_ssh_kex: mlkem768x25519-sha256
+pqc_deb_notes: "ssh-mldsa44-ed25519 composite default"

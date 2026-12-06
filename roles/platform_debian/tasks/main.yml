@@ -1,0 +1,39 @@
+---
+- name: Gate check
+  when:
+    - pqc_enabled | bool
+    - pqc_policy_enabled | bool
+    - ansible_os_family == 'Debian'
+  block:
+    - name: Detect platform facts
+      ansible.builtin.include_tasks: detect.yml
+      tags: [policy]
+
+    - name: Backup openssl.cnf + apt state
+      ansible.builtin.include_tasks: backup.yml
+      tags: [policy]
+      when: not (pqc_dry_run | bool)
+
+    - name: Apply per-track enablement
+      ansible.builtin.include_tasks: apply.yml
+      tags: [policy, tls, ssh, contain]
+
+    - name: GnuTLS honesty report
+      ansible.builtin.include_tasks: gnutls.yml
+      tags: [policy, contain]
+
+    - name: Verify negotiated algorithms
+      ansible.builtin.include_tasks: verify.yml
+      tags: [policy, verify]
+
+    - name: Register platform results
+      ansible.builtin.include_tasks: register.yml
+      tags: [policy, verify]
+
+- name: Role disabled / wrong family notice
+  ansible.builtin.debug:
+    msg: >-
+      platform_debian skipped: pqc_enabled={{ pqc_enabled }},
+      pqc_policy_enabled={{ pqc_policy_enabled }},
+      os_family={{ ansible_os_family }}.
+  when: not (pqc_enabled | bool and pqc_policy_enabled | bool and ansible_os_family == 'Debian')

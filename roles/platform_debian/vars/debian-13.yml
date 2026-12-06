@@ -1,0 +1,6 @@
+---
+# Debian 13 trixie — digest §6
+pqc_deb_openssl_pkg_ver: "3.5.9"
+pqc_deb_openssh_pkg_ver: "10.0p1"
+pqc_deb_tls_default_on: true
+pqc_deb_best_ssh_kex: mlkem768x25519-sha256

@@ -1,0 +1,10 @@
+---
+- name: Rollback debian platform
+  ansible.builtin.debug:
+    msg: >-
+      Rollback: restore {{ pqc_backup_dir }}/debian-crypto-<epoch>.tgz,
+      remove /etc/apt/preferences.d/pqc-openssh-backports and
+      /etc/apt/sources.list.d/pqc-backports.list, then
+      `apt-get install openssh-server=<distro version>`; re-run the
+      openssl.cnf edit without the oqsprovider stanza.
+  listen: Rollback debian platform

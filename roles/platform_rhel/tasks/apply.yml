@@ -1,0 +1,167 @@
+---
+# Apply — per-release-track policy operations. Read-before-write:
+# pqc_rhel_policy_before was captured in detect; --set runs only on
+# drift (string compare including :MODULE suffixes).
+
+- name: Resolve target policy
+  ansible.builtin.set_fact:
+    pqc_rhel_policy_target: >-
+      {{ 'DEFAULT:TEST-PQ' if pqc_rhel_pure_allowed | bool
+         else pqc_rhel_policy[pqc_rhel_release_track] | default('CONTAIN') }}
+
+- name: Compose BASE:MOD target string
+  ansible.builtin.set_fact:
+    pqc_rhel_policy_target_full: >-
+      {{ pqc_rhel_policy_target +
+         ((':' ~ pqc_rhel_subpolicies | join(':')) if pqc_rhel_subpolicies | length > 0 else '') }}
+
+# ---- RHEL <=9.6 CONTAIN track --------------------------------------
+- name: "<=9.6: deploy SSH sntrup761 subpolicy only — never TLS PQC"
+  ansible.builtin.template:
+    src: sntrup761-ssh.mod.j2
+    dest: /etc/crypto-policies/policies/modules/PQC-SSH.mod
+    mode: "0644"
+    backup: true
+  when:
+    - pqc_rhel_release_track == '9.0-9.6'
+    - pqc_rhel_crypto_policies_present | bool
+    - not (pqc_dry_run | bool)
+  tags: [policy, ssh, contain]
+
+- name: "<=9.6: apply DEFAULT:PQC-SSH"
+  ansible.builtin.command: "update-crypto-policies --set DEFAULT:PQC-SSH"
+  when:
+    - pqc_rhel_release_track == '9.0-9.6'
+    - pqc_rhel_crypto_policies_present | bool
+    - pqc_rhel_policy_before != 'DEFAULT:PQC-SSH'
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  changed_when: true
+  tags: [policy, ssh, contain]
+
+- name: "<=9.6: set partial status + contain finding"
+  ansible.builtin.set_fact:
+    pqc_status: partial
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'tls', 'classification': 'contained', 'reason': 'RHEL {{ ansible_distribution_version
+      }} OpenSSL {{ pqc_rhel_openssl_ver }} <3.5 — no TLS PQC policy exists', 'recommended_action': 'upgrade to RHEL >=9.7 (OpenSSL 3.5.1) for DEFAULT:PQ; SSH sntrup761
+      subpolicy applied'}, {'surface': 'ssh', 'classification': 'hybrid', 'reason': 'sntrup761x25519 via crypto-policies subpolicy — PQ but not NIST-standardized',
+      'recommended_action': 'RHEL 9.8 RHBA-2026:18629 backport adds mlkem768x25519-sha256'}] }}"
+  when: pqc_rhel_release_track == '9.0-9.6'
+  tags: [policy, contain]
+
+# ---- RHEL 9.7/9.8: DEFAULT:PQ --------------------------------------
+- name: "9.7/9.8: set DEFAULT:PQ"
+  ansible.builtin.command: "update-crypto-policies --set {{ pqc_rhel_policy_target_full }}"
+  when:
+    - pqc_rhel_release_track in ['9.7', '9.8']
+    - pqc_rhel_crypto_policies_present | bool
+    - pqc_rhel_policy_before != pqc_rhel_policy_target_full
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  changed_when: true
+  register: pqc_rhel_policy_set
+  tags: [policy, tls]
+
+# ---- RHEL 10.0: tech-preview ----------------------------------------
+- name: "10.0: install crypto-policies-pq-preview"
+  ansible.builtin.dnf:
+    name: [crypto-policies-pq-preview, crypto-policies-scripts]
+    state: present
+  when:
+    - pqc_rhel_release_track == '10.0'
+    - not (pqc_dry_run | bool)
+  tags: [policy]
+
+- name: "10.0: tech-preview warning + set DEFAULT:TEST-PQ"
+  ansible.builtin.command: "update-crypto-policies --set {{ pqc_rhel_policy_target_full }}"
+  when:
+    - pqc_rhel_release_track == '10.0'
+    - pqc_rhel_crypto_policies_present | bool
+    - pqc_rhel_policy_before != pqc_rhel_policy_target_full
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  changed_when: true
+  register: pqc_rhel_policy_set
+  tags: [policy, tls]
+
+- name: "10.0: warn tech-preview"
+  ansible.builtin.debug:
+    msg: "crypto-policies-pq-preview / DEFAULT:TEST-PQ is a RHEL 10.0 TECH PREVIEW feature set."
+  when: pqc_rhel_release_track == '10.0'
+  tags: [policy]
+
+# ---- RHEL 10.1+: assert-only default --------------------------------
+- name: "10.1+: assert active policy is not NO-PQ"
+  ansible.builtin.debug:
+    msg: >-
+      Active crypto-policy '{{ pqc_rhel_policy_before }}'
+      {{ 'ends in :NO-PQ — PQC is DISABLED; removing it requires explicit operator policy change' if pqc_rhel_policy_before is search(':NO-PQ$')
+         else '— PQC is on by default on RHEL 10.1+; no policy mutation needed (assert-only path)' }}.
+  when: pqc_rhel_release_track in ['10.1-10.2', '10.3+']
+  tags: [policy, verify]
+
+- name: "10.1+: explicit NO-PQ override (opt-in, contain)"
+  ansible.builtin.command: "update-crypto-policies --set DEFAULT:NO-PQ"
+  when:
+    - pqc_rhel_release_track in ['10.1-10.2', '10.3+']
+    - pqc_rhel_disable_requested | default(false) | bool
+    - pqc_rhel_allow_disable | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  changed_when: true
+  tags: [policy, contain]
+
+- name: "10.1+: pure TEST-PQ override (pure_pqc + ack, not FIPS)"
+  ansible.builtin.command: "update-crypto-policies --set DEFAULT:TEST-PQ"
+  when:
+    - pqc_rhel_release_track in ['10.1-10.2', '10.3+']
+    - pqc_rhel_pure_allowed | bool
+    - pqc_rhel_policy_before != 'DEFAULT:TEST-PQ'
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  changed_when: true
+  tags: [policy, pure_pqc]
+
+# ---- Custom subpolicy modules ---------------------------------------
+- name: Deploy .mod subpolicies
+  ansible.builtin.template:
+    src: subpolicy.mod.j2
+    dest: "/etc/crypto-policies/policies/modules/{{ item }}.mod"
+    mode: "0644"
+    backup: true
+  loop: "{{ pqc_rhel_subpolicies }}"
+  vars:
+    pqc_mod_name: "{{ item }}"
+  when: pqc_rhel_subpolicies | length > 0
+  tags: [policy]
+
+# ---- Service-restart gating -----------------------------------------
+- name: Enumerate affected services (report-only default)
+  ansible.builtin.shell: "needs-restarting -s 2>/dev/null || true"
+  register: pqc_rhel_needs_restart
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_rhel_policy_set is defined and pqc_rhel_policy_set is changed | default(false)
+  tags: [policy]
+
+- name: Restart whitelisted services only
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: restarted
+  loop: "{{ pqc_rhel_restart_services }}"
+  when:
+    - pqc_rhel_policy_set is defined and pqc_rhel_policy_set is changed | default(false)
+    - pqc_rhel_restart_services | length > 0
+    - not (pqc_dry_run | bool)
+  tags: [policy]
+
+- name: sshd validation before whitelisted restart
+  ansible.builtin.command: "sshd -t"
+  changed_when: false
+  when:
+    - "'sshd' in pqc_rhel_restart_services or 'sshd.service' in pqc_rhel_restart_services"
+    - pqc_rhel_restart_services | length > 0
+  register: pqc_rhel_sshd_t
+  failed_when: false
+  tags: [policy, ssh]

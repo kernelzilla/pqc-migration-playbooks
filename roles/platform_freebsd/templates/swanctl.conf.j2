@@ -1,0 +1,12 @@
+# Managed by fluxcapacitor.pqc — FreeBSD strongSwan (ports 6.1.0).
+connections {
+  pqc {
+    proposals = {{ 'aes256gcm16-prfsha384-ke1_mlkem1024' if pqc_pure_ack | bool else 'aes256gcm16-prfsha384-x25519-ke1_mlkem768' }}
+    version = 2
+    local { auth = pubkey }
+    remote { auth = pubkey }
+    children {
+      pqc { esp_proposals = aes256gcm16-modpnone; start_action = start }
+    }
+  }
+}

@@ -1,0 +1,59 @@
+---
+# TLS services — read-only curve-pin audit always runs; per-daemon
+# group config only through each daemon's supported directive; all
+# restarts gated by pqc_freebsd_restart_services (default []).
+
+- name: Detect installed TLS daemons
+  ansible.builtin.set_fact:
+    pqc_fb_tls_daemons: "{{ pqc_freebsd_facts.pkgs | default([]) | select('match', '^(nginx|apache24|haproxy|lighttpd|postfix)-') | map('regex_replace', '-.*', '')
+      | unique | list }}"
+
+- name: Audit curve pins across service configs
+  ansible.builtin.command: >-
+    sh -c 'grep -rEn "ssl_ecdh_curve|SSLOpenSSLConfCmd.*Curves|tls_eecdh|Curves"
+    /usr/local/etc/nginx /usr/local/etc/apache24 /usr/local/etc/haproxy.conf
+    /usr/local/etc/lighttpd /usr/local/etc/postfix 2>/dev/null | head -40 || true'
+  register: pqc_fb_tls_pins
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Record pin findings
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'tls', 'type': 'curve_pin_audit', 'service': item, 'classification': 'unmeasured', 'reason':
+      'pinned classical curve list silently kills PQC — keep X25519 last for middlebox tolerance', 'recommended_action': 'pqc_freebsd_fix_tls_pins=true comments the
+      pin'}] }}"
+  loop: "{{ pqc_fb_tls_pins.stdout_lines | default([]) | map('regex_replace', ':.*', '') | unique | list }}"
+  loop_control:
+    label: "{{ item }}"
+  when: pqc_fb_tls_pins.stdout | default('') | length > 0
+  tags: [policy, tls]
+
+- name: "14.x note: group lists must use oqsprovider names"
+  ansible.builtin.debug:
+    msg: >-
+      On 14.x, nginx/apache group lists must name an oqsprovider hybrid
+      group (e.g. x25519_mlkem768/p256_mlkem768 — enumerate via
+      `openssl list -kem-algorithms -provider oqsprovider`; do not
+      hardcode). Keep X25519/prime256v1 fallback last.
+  when: pqc_freebsd_track in ['14.4+', '14.3', '<=14.2']
+  tags: [policy, tls]
+
+- name: Restart whitelist note
+  ansible.builtin.debug:
+    msg: >-
+      pqc_freebsd_restart_services is empty — changes staged but no
+      daemon restarted (audit-and-report mode). Detected daemons:
+      {{ pqc_fb_tls_daemons | join(', ') | default('none') }}.
+  when: pqc_freebsd_restart_services | length == 0
+  tags: [policy, tls]
+
+- name: Restart whitelisted services
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: restarted
+  loop: "{{ pqc_freebsd_restart_services }}"
+  when:
+    - pqc_freebsd_restart_services | length > 0
+    - not (pqc_dry_run | bool)
+  tags: [policy, tls]

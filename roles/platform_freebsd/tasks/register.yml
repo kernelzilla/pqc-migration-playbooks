@@ -1,0 +1,45 @@
+---
+# Register pqc_status / pqc_platform_facts / pqc_surfaces[] /
+# pqc_verify_results.policy (shared-context rule 12).
+
+- name: Classify surfaces
+  ansible.builtin.set_fact:
+    pqc_fb_tls_class: >-
+      {{ 'pq-ready' if (pqc_freebsd_track == '15' and (pqc_freebsd_facts.tls_groups | regex_search('(?i)mlkem')))
+         else 'hybrid' if (pqc_freebsd_track in ['14.4+', '14.3', '<=14.2'] and 'oqsprovider' in (pqc_fb_oqs_check.stdout | default('')))
+         else 'classical-only' }}
+    pqc_fb_ssh_class: >-
+      {{ 'pq-ready' if 'mlkem768x25519' in (pqc_freebsd_facts.ssh_kex_caps | default(''))
+         else 'hybrid' if 'sntrup761' in (pqc_freebsd_facts.ssh_kex_caps | default(''))
+         else 'classical-only' }}
+
+- name: Platform facts
+  ansible.builtin.set_fact:
+    pqc_platform_facts: "{{ pqc_platform_facts | default({}) | combine({'tls': {'classification': pqc_fb_tls_class, 'negotiated_check_cmd': 'openssl s_client -groups
+      X25519MLKEM768 -tls1_3 -connect <host>:443 -brief (14.x: oqsprovider group name)', 'floor_met': pqc_fb_tls_class in ['pq-ready', 'hybrid'], 'evidence': pqc_freebsd_facts.tls_groups
+      | default('') | truncate(500)}, 'ssh': {'classification': pqc_fb_ssh_class, 'negotiated_check_cmd': 'ssh -vvv -oKexAlgorithms=mlkem768x25519-sha256 <host> true',
+      'floor_met': pqc_fb_ssh_class in ['pq-ready', 'hybrid'], 'evidence': pqc_freebsd_facts.sshd_effective_kex | default('') | trim}, 'ipsec': {'classification':
+      'pq-ready' if pqc_freebsd_strongswan | bool else 'unmeasured', 'negotiated_check_cmd': 'swanctl --list-sas | grep ML_KEM', 'floor_met': pqc_freebsd_strongswan
+      | bool}, 'wireguard': {'classification': 'hybrid' if pqc_freebsd_rosenpass | bool else 'unmeasured', 'negotiated_check_cmd': 'wg show <iface> preshared-keys',
+      'floor_met': pqc_freebsd_rosenpass | bool}}) }}"
+
+- name: Platform status
+  ansible.builtin.set_fact:
+    pqc_status: >-
+      {{ 'pq-ready' if (pqc_fb_tls_class == 'pq-ready' and pqc_fb_ssh_class == 'pq-ready')
+         else 'hybrid' if (pqc_fb_tls_class == 'hybrid' or pqc_fb_ssh_class == 'hybrid')
+         else pqc_status | default('partial') }}
+
+- name: Normalized surface entries
+  ansible.builtin.set_fact:
+    pqc_surfaces: "{{ pqc_surfaces | default([]) + [(pqc_platform_facts.tls | default({})) | combine({'surface': 'tls', 'platform': 'freebsd', 'release_track': pqc_freebsd_track}),
+      (pqc_platform_facts.ssh | default({})) | combine({'surface': 'ssh', 'platform': 'freebsd', 'release_track': pqc_freebsd_track}), (pqc_platform_facts.ipsec |
+      default({})) | combine({'surface': 'ipsec', 'platform': 'freebsd', 'release_track': pqc_freebsd_track}), (pqc_platform_facts.wireguard | default({})) | combine({'surface':
+      'wireguard', 'platform': 'freebsd', 'release_track': pqc_freebsd_track})] }}"
+
+- name: Merge into pqc_verify_results.policy
+  ansible.builtin.set_fact:
+    pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'policy': (pqc_verify_results | default({})).policy | default({}) | combine({'platform': 'freebsd',
+      'distribution': ansible_distribution, 'version': ansible_distribution_version, 'release_track': pqc_freebsd_track, 'status': pqc_status | default('partial'),
+      'base_openssl': pqc_freebsd_base_openssl_ver, 'openssl30_eol': pqc_freebsd_openssl30_eol | bool, 'pkgbase': pqc_freebsd_facts.pkgbase | default(false), 'surfaces':
+      pqc_surfaces | default([]), 'findings': pqc_policy_findings | default([])})}) }}"

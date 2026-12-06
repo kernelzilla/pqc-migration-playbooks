@@ -1,0 +1,77 @@
+---
+# Facts first — registers pqc_freebsd_facts.*; no config before this.
+
+- name: Probe base versions + pkg state
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "freebsd-version -ku 2>/dev/null || uname -r"
+    - "/usr/bin/openssl version -a 2>/dev/null | head -2 || true"
+    - "openssl version -a 2>/dev/null | head -2 || true"
+    - "ssh -V 2>&1 || true"
+    - "pkg which /usr/bin/openssl 2>/dev/null || echo not-pkgbase"
+    - "pkg query '%n-%v' openssl-oqsprovider liboqs strongswan rosenpass wireguard-kmod nginx apache24 haproxy lighttpd openssh-portable 2>/dev/null || true"
+    - "openssl list -tls-groups -tls1_3 2>/dev/null | head -30 || true"
+    - "openssl list -kem-algorithms 2>/dev/null | head -20 || true"
+    - "ssh -Q kex 2>/dev/null || true"
+    - "sshd -T -C user=root,host=x,addr=1.2.3.4 2>/dev/null | grep -i '^kexalgorithms' || true"
+    - "test -f /etc/ssh/sshd_config && grep -nE '^(KexAlgorithms|Ciphers|MACs|Include)' /etc/ssh/sshd_config || true"
+    - "ls /etc/ssh/sshd_config.d/*.conf 2>/dev/null || true"
+    - "ls /usr/local/etc/ssh/ 2>/dev/null || true"
+  register: pqc_fb_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Base vs ports OpenSSL detection
+  ansible.builtin.set_fact:
+    pqc_freebsd_base_openssl_ver: "{{ pqc_fb_probe.results[1].stdout | regex_search('OpenSSL (\\d+\\.\\d+\\.\\d+\\w*)') | default('0.0.0') | regex_search('\\d+\\\
+      .\\d+\\.\\d+\\w*') | default('0.0.0') }}"
+    pqc_freebsd_path_openssl_ver: "{{ pqc_fb_probe.results[2].stdout | regex_search('OpenSSL (\\d+\\.\\d+\\.\\d+\\w*)') | default('0.0.0') | regex_search('\\d+\\\
+      .\\d+\\.\\d+\\w*') | default('0.0.0') }}"
+
+- name: Track bucketing
+  vars:
+    v: "{{ ansible_distribution_version | default('0') }}"
+  ansible.builtin.set_fact:
+    pqc_freebsd_track: >-
+      {{ '15' if v is version('15.0', '>=')
+         else '14.4+' if v is version('14.4', '>=')
+         else '14.3' if v is version('14.3', '>=') and v is version('14.4', '<')
+         else '<=14.2' if v is version('14.0', '>=')
+         else 'unsupported' }}
+    pqc_freebsd_major: "{{ v | regex_search('^\\d+') | default('0') }}"
+
+- name: Unsupported release handling
+  ansible.builtin.fail:
+    msg: "pqc_strict: FreeBSD {{ ansible_distribution_version }} <14.0 unsupported."
+  when:
+    - pqc_strict | bool
+    - pqc_freebsd_track == 'unsupported'
+
+- name: Unsupported warning (non-strict)
+  ansible.builtin.debug:
+    msg: "FreeBSD {{ ansible_distribution_version }} <14.0 — skipping with warning."
+  when: pqc_freebsd_track == 'unsupported'
+
+- name: Facts struct
+  ansible.builtin.set_fact:
+    pqc_freebsd_facts:
+      release: "{{ ansible_distribution_version }}"
+      freebsd_version_ku: "{{ pqc_fb_probe.results[0].stdout | default('') | trim }}"
+      track: "{{ pqc_freebsd_track }}"
+      base_openssl: "{{ pqc_freebsd_base_openssl_ver }}"
+      path_openssl: "{{ pqc_freebsd_path_openssl_ver }}"
+      ssh_version: "{{ pqc_fb_probe.results[3].stdout | default('') | regex_search('OpenSSH_([0-9.p]+)') | default('') | regex_search('[0-9.]+') | default('') }}"
+      pkgbase: "{{ 'FreeBSD-' in (pqc_fb_probe.results[4].stdout | default('')) }}"
+      pkgs: "{{ pqc_fb_probe.results[5].stdout_lines | default([]) }}"
+      tls_groups: "{{ pqc_fb_probe.results[6].stdout | default('') }}"
+      kem_algs: "{{ pqc_fb_probe.results[7].stdout | default('') }}"
+      ssh_kex_caps: "{{ pqc_fb_probe.results[8].stdout | default('') }}"
+      sshd_effective_kex: "{{ pqc_fb_probe.results[9].stdout | default('') | trim }}"
+      sshd_pin_lines: "{{ pqc_fb_probe.results[10].stdout | default('') }}"
+      sshd_dropins: "{{ pqc_fb_probe.results[11].stdout_lines | default([]) }}"
+      portable_etc: "{{ pqc_fb_probe.results[12].stdout_lines | default([]) }}"
+
+- name: OpenSSL 3.0 EOL flag (14.x base)
+  ansible.builtin.set_fact:
+    pqc_freebsd_openssl30_eol: "{{ pqc_freebsd_track in ['14.4+', '14.3', '<=14.2'] and pqc_freebsd_base_openssl_ver is version('3.5', '<') }}"

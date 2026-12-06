@@ -1,0 +1,73 @@
+---
+# IPsec capability — package/presence guarantees only; full config is
+# the VPN role's job. libreswan >=5.4 (10.3+, NSS >=3.118.1) is the
+# only Red-Hat-supported ML-KEM IPsec path; strongSwan is EPEL-only.
+
+- name: libreswan backend (10.3+)
+  ansible.builtin.dnf:
+    name: [libreswan]
+    state: present
+  when:
+    - pqc_rhel_ipsec_backend == 'libreswan'
+    - pqc_rhel_release_track == '10.3+'
+    - not (pqc_dry_run | bool)
+  tags: [policy, vpn]
+
+- name: Assert libreswan/NSS floors
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'ipsec', 'classification': 'pq-ready' if (pqc_rhel_libreswan_ver is version('5.4', '>=')
+      and pqc_rhel_nss_ver is version('3.118.1', '>=')) else 'contained', 'reason': 'libreswan {{ pqc_rhel_libreswan_ver }} / nss {{ pqc_rhel_nss_ver }} — needs >=5.4
+      / >=3.118.1 for RFC 9370 addke1=ml_kem_768', 'recommended_action': 'ike=aes_gcm256-sha2_512;dh19;addke1=ml_kem_768 + intermediate=yes (VPN role)'}] }}"
+  when:
+    - pqc_rhel_ipsec_backend == 'libreswan'
+    - pqc_rhel_release_track == '10.3+'
+  tags: [policy, vpn]
+
+- name: libreswan unavailable on older tracks
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'ipsec', 'classification': 'contained', 'reason': 'libreswan >=5.4 requires RHEL 10.3+
+      (this is {{ ansible_distribution_version }})', 'recommended_action': 'upgrade to 10.3+ or use the VPN role'}] }}"
+  when:
+    - pqc_rhel_ipsec_backend == 'libreswan'
+    - pqc_rhel_release_track != '10.3+'
+  tags: [policy, vpn, contain]
+
+- name: strongSwan via EPEL (unsupported path — documented)
+  ansible.builtin.debug:
+    msg: >-
+      pqc_rhel_epel_strongswan=true: strongSwan is EPEL-ONLY and NOT
+      supported by Red Hat. Install epel-release, then
+      `dnf install strongswan` (needs >=6.0.0 for ke1_mlkem768).
+  when: pqc_rhel_epel_strongswan | bool
+  tags: [policy, vpn]
+
+- name: liboqs from AppStream (10.3+)
+  ansible.builtin.dnf:
+    name: [liboqs]
+    state: present
+  when:
+    - pqc_rhel_install_liboqs | bool
+    - pqc_rhel_release_track == '10.3+'
+    - not (pqc_dry_run | bool)
+  tags: [policy]
+
+- name: oqsprovider via EPEL/source (experimental only)
+  ansible.builtin.debug:
+    msg: >-
+      oqsprovider ships via EPEL or source build; install only for
+      composite-cert paths (pqc_experimental=true). Skipping package
+      install — see docs/platform-rhel.md.
+  when:
+    - pqc_rhel_install_liboqs | bool
+    - pqc_experimental | bool
+  tags: [policy]
+
+- name: Package-signing preview packages (never signs)
+  ansible.builtin.dnf:
+    name: [sequoia-sq, rpm-sign]
+    state: present
+  when:
+    - pqc_rhel_pkgsign_preview | bool
+    - pqc_rhel_release_track in ['10.1-10.2', '10.3+']
+    - not (pqc_dry_run | bool)
+  tags: [policy]

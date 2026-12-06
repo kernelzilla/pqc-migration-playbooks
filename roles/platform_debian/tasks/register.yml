@@ -1,0 +1,23 @@
+---
+# Register pqc_status / pqc_surfaces[] / pqc_verify_results.policy.
+
+- name: Platform status
+  ansible.builtin.set_fact:
+    pqc_status: >-
+      {{ 'pq-ready' if (pqc_deb_tls_class | default('') == 'pq-ready' and pqc_deb_ssh_class | default('') == 'pq-ready')
+         else 'hybrid' if (pqc_deb_tls_class | default('') in ['pq-ready', 'hybrid'] or pqc_deb_ssh_class | default('') in ['pq-ready', 'hybrid'])
+         else pqc_status | default('partial') }}
+
+- name: Normalized surface entries
+  ansible.builtin.set_fact:
+    pqc_surfaces: "{{ pqc_surfaces | default([]) + [(pqc_platform_facts.tls | default({})) | combine({'surface': 'tls', 'platform': 'debian', 'release_track': pqc_debian_track}),
+      (pqc_platform_facts.ssh | default({})) | combine({'surface': 'ssh', 'platform': 'debian', 'release_track': pqc_debian_track}), {'surface': 'tls-gnutls', 'platform':
+      'debian', 'release_track': pqc_debian_track, 'classification': 'contained', 'floor_met': false, 'negotiated_check_cmd': 'none — no PQC path for GnuTLS on this
+      family', 'services': pqc_gnutls_services | default([])}] }}"
+
+- name: Merge into pqc_verify_results.policy
+  ansible.builtin.set_fact:
+    pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'policy': (pqc_verify_results | default({})).policy | default({}) | combine({'platform': 'debian',
+      'distribution': ansible_distribution, 'version': ansible_distribution_version, 'release_track': pqc_debian_track, 'status': pqc_status | default('partial'),
+      'tls_pqc_capable': pqc_debian_tls_pqc_capable | bool, 'openssl_version': pqc_deb_openssl_ver, 'openssh_version': pqc_deb_openssh_ver, 'gnutls_services': pqc_gnutls_services
+      | default([]), 'surfaces': pqc_surfaces | default([]), 'findings': pqc_policy_findings | default([])})}) }}"

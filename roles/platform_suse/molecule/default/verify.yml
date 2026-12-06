@@ -1,0 +1,20 @@
+---
+- name: Verify — platform_suse results
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert platform contract facts
+      ansible.builtin.assert:
+        that:
+          - pqc_status is defined
+          - pqc_suse_variant is defined
+          - pqc_suse_track is defined
+          - "'policy' in (pqc_verify_results | default({}))"
+        fail_msg: "platform contract facts missing"
+
+    - name: Leap-15.6 default path is partial
+      ansible.builtin.assert:
+        that:
+          - pqc_status | default('') in ['partial', 'pq-ready', 'hybrid']
+        fail_msg: "unexpected status {{ pqc_status }}"
+      when: pqc_suse_track == 'leap-15.6'

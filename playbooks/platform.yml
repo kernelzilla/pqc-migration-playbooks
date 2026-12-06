@@ -1,0 +1,56 @@
+---
+# Shared platform-dispatch playbook — each block includes the matching
+# platform role for its OS family. Owned jointly by prompts 60/61/62;
+# extend, never overwrite sibling dispatch blocks. FreeBSD/NetBSD are
+# dispatched by site.yml (prompt 90) but a matching BSD block is kept
+# here for standalone use.
+
+- name: Platform crypto layer — RHEL/EL family
+  hosts: "{{ pqc_platform_hosts | default('all') }}"
+  gather_facts: true
+  tags: [policy]
+  tasks:
+    - name: Include platform_rhel
+      ansible.builtin.include_role:
+        name: platform_rhel
+      when: ansible_os_family == 'RedHat'
+      tags: [policy]
+
+- name: Platform crypto layer — Debian/Ubuntu family
+  hosts: "{{ pqc_platform_hosts | default('all') }}"
+  gather_facts: true
+  tags: [policy]
+  tasks:
+    - name: Include platform_debian
+      ansible.builtin.include_role:
+        name: platform_debian
+      when: ansible_os_family == 'Debian'
+      tags: [policy]
+
+- name: Platform crypto layer — SUSE family
+  hosts: "{{ pqc_platform_hosts | default('all') }}"
+  gather_facts: true
+  tags: [policy]
+  tasks:
+    - name: Include platform_suse
+      ansible.builtin.include_role:
+        name: platform_suse
+      when: ansible_os_family == 'Suse'
+      tags: [policy]
+
+- name: Platform layer — BSD families (standalone convenience; site.yml is authoritative)
+  hosts: "{{ pqc_platform_bsd_hosts | default('bsd') }}"
+  gather_facts: true
+  tags: [policy]
+  tasks:
+    - name: Include platform_freebsd
+      ansible.builtin.include_role:
+        name: platform_freebsd
+      when: ansible_distribution == 'FreeBSD'
+      tags: [policy]
+
+    - name: Include platform_netbsd
+      ansible.builtin.include_role:
+        name: platform_netbsd
+      when: ansible_distribution == 'NetBSD'
+      tags: [policy]

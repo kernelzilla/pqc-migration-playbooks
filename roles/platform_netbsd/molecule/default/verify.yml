@@ -1,0 +1,13 @@
+---
+- name: Verify — platform_netbsd results
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert contract facts
+      ansible.builtin.assert:
+        that:
+          - pqc_status is defined
+          - pqc_platform_facts is defined
+          - pqc_surfaces is defined
+          - "'policy' in (pqc_verify_results | default({}))"
+        fail_msg: "platform contract facts missing"

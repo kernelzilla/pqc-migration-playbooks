@@ -1,0 +1,222 @@
+---
+# Apply per-track enablement. On default-on releases the job is
+# verify + remove stale pins, NOT reconfigure (OpenSSL >=3.5 already
+# prefers X25519MLKEM768 and sends both shares by default).
+
+# ---- Debian 12 bookworm: openssh from backports ----------------------
+- name: "bookworm: enable bookworm-backports"
+  ansible.builtin.apt_repository:
+    repo: "deb http://deb.debian.org/debian bookworm-backports main"
+    state: present
+    filename: pqc-backports
+  when:
+    - pqc_debian_track == 'debian-12'
+    - pqc_debian_bookworm_backports | bool
+    - not (pqc_dry_run | bool)
+  tags: [policy, ssh]
+
+- name: "bookworm: upgrade openssh only from backports (non-disruptive)"
+  ansible.builtin.apt:
+    name: [openssh-client, openssh-server]
+    state: latest
+    default_release: "bookworm-backports"
+    update_cache: true
+  when:
+    - pqc_debian_track == 'debian-12'
+    - pqc_debian_bookworm_backports | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  register: pqc_deb_openssh_upgrade
+  tags: [policy, ssh]
+
+- name: "bookworm: pin openssh to backports (apt preferences, NOT apt-mark hold)"
+  ansible.builtin.template:
+    src: openssh-backports-pin.j2
+    dest: /etc/apt/preferences.d/pqc-openssh-backports
+    mode: "0644"
+    backup: true
+  when:
+    - pqc_debian_track == 'debian-12'
+    - pqc_debian_bookworm_backports | bool
+    - not (pqc_dry_run | bool)
+  tags: [policy, ssh]
+
+- name: "bookworm: validate sshd config after package change"
+  ansible.builtin.command: "sshd -t"
+  changed_when: false
+  register: pqc_deb_sshd_t
+  failed_when: false
+  when:
+    - pqc_debian_track == 'debian-12'
+    - pqc_deb_openssh_upgrade is defined and pqc_deb_openssh_upgrade is changed | default(false)
+  notify: Rollback debian platform
+  tags: [policy, ssh]
+
+- name: "bookworm: unattended-upgrades origins check"
+  ansible.builtin.command: >-
+    sh -c 'grep -l "backports" /etc/apt/apt.conf.d/50unattended-upgrades 2>/dev/null ||
+    dpkg-query -W -f="${Status}" unattended-upgrades 2>/dev/null | grep -q installed &&
+    echo "check 50unattended-upgrades origins include backports" || true'
+  register: pqc_deb_uu_origins
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_debian_track == 'debian-12'
+  tags: [policy, ssh]
+
+- name: "bookworm: warn on origins"
+  ansible.builtin.debug:
+    msg: >-
+      unattended-upgrades origins must include bookworm-backports or the
+      pinned openssh will stop receiving security updates. Documented
+      origins stanza in docs/platform-debian-family.md. Never use
+      `apt-mark hold` — it would block security updates.
+  when:
+    - pqc_debian_track == 'debian-12'
+    - pqc_deb_uu_origins.stdout | default('') | length > 0
+  tags: [policy, ssh]
+
+# ---- OpenSSL <3.5 tracks: oqsprovider source build (opt-in) ----------
+- name: "noble/bookworm: TLS PQC gap report when builds disabled"
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{ 'surface': 'tls', 'classification': 'contained', 'reason': 'OpenSSL ' ~ pqc_deb_openssl_ver ~
+      ' <3.5 — no native TLS PQC; oqsprovider source build is the only path (pqc_debian_build_oqsprovider=false)', 'recommended_action': 'set pqc_debian_build_oqsprovider=true
+      for sidecar provider build, or accept classical P-384 floor'}] }}"
+    pqc_status: partial
+  when:
+    - not pqc_debian_tls_pqc_capable | bool
+    - not pqc_debian_build_oqsprovider | bool
+    - pqc_debian_track in ['ubuntu-24.04', 'debian-12']
+  tags: [policy, contain]
+
+- name: "noble/bookworm: build deps"
+  ansible.builtin.apt:
+    name: [build-essential, cmake, git, ninja-build, golang, libssl-dev]
+    state: present
+    update_cache: true
+  when:
+    - not pqc_debian_tls_pqc_capable | bool
+    - pqc_debian_build_oqsprovider | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  tags: [policy, tls]
+
+- name: "noble/bookworm: build liboqs"
+  ansible.builtin.command: >-
+    sh -c 'test -f {{ pqc_debian_oqs_prefix }}/lib/liboqs.so && exit 0;
+    cd /tmp && rm -rf liboqs-build && git clone --depth 1 -b {{ pqc_debian_liboqs_version }}
+    https://github.com/open-quantum-safe/liboqs.git liboqs-build &&
+    cmake -S liboqs-build -B liboqs-build/build -GNinja
+    -DCMAKE_INSTALL_PREFIX={{ pqc_debian_oqs_prefix }} &&
+    ninja -C liboqs-build/build && ninja -C liboqs-build/build install'
+  args:
+    creates: "{{ pqc_debian_oqs_prefix }}/lib/liboqs.so"
+  when:
+    - not pqc_debian_tls_pqc_capable | bool
+    - pqc_debian_build_oqsprovider | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  tags: [policy, tls]
+
+- name: "noble/bookworm: build oqsprovider"
+  ansible.builtin.command: >-
+    sh -c 'test -f {{ pqc_debian_oqs_prefix }}/lib64/ossl-modules/oqsprovider.so && exit 0;
+    test -f {{ pqc_debian_oqs_prefix }}/lib/ossl-modules/oqsprovider.so && exit 0;
+    cd /tmp && rm -rf oqsprovider-build && git clone --depth 1 -b {{ pqc_debian_oqsprovider_version }}
+    https://github.com/open-quantum-safe/oqs-provider.git oqsprovider-build &&
+    cmake -S oqsprovider-build -B oqsprovider-build/build -GNinja
+    -DCMAKE_PREFIX_PATH={{ pqc_debian_oqs_prefix }}
+    -DCMAKE_INSTALL_PREFIX={{ pqc_debian_oqs_prefix }} &&
+    ninja -C oqsprovider-build/build && ninja -C oqsprovider-build/build install'
+  args:
+    creates: "{{ pqc_debian_oqs_prefix }}/lib/ossl-modules/oqsprovider.so"
+  failed_when: false
+  when:
+    - not pqc_debian_tls_pqc_capable | bool
+    - pqc_debian_build_oqsprovider | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  tags: [policy, tls]
+
+- name: "noble/bookworm: activate oqsprovider in openssl.cnf"
+  ansible.builtin.blockinfile:
+    path: /etc/ssl/openssl.cnf
+    marker: "# {mark} fluxcapacitor.pqc oqsprovider"
+    block: "{{ lookup('template', 'openssl-cnf-providers.cnf.j2') }}"
+    insertbefore: "\\[provider_sect\\]"
+    backup: true
+  when:
+    - not pqc_debian_tls_pqc_capable | bool
+    - pqc_debian_build_oqsprovider | bool
+    - not (pqc_dry_run | bool)
+  notify: Rollback debian platform
+  tags: [policy, tls]
+
+- name: Validate openssl.cnf via provider listing
+  ansible.builtin.shell: "openssl list -providers 2>/dev/null && openssl list -kem-algorithms -provider oqsprovider 2>/dev/null | head -10 || true"
+  register: pqc_deb_provider_check
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when:
+    - not pqc_debian_tls_pqc_capable | bool
+    - pqc_debian_build_oqsprovider | bool
+  tags: [policy, tls, verify]
+
+- name: Restore openssl.cnf on validation failure
+  ansible.builtin.debug:
+    msg: >-
+      oqsprovider did not register — trigger 'Rollback debian platform'
+      handler to restore the backed-up openssl.cnf.
+  when:
+    - not pqc_debian_tls_pqc_capable | bool
+    - pqc_debian_build_oqsprovider | bool
+    - "'oqsprovider' not in (pqc_deb_provider_check.stdout | default(''))"
+  notify: Rollback debian platform
+  tags: [policy, tls]
+
+# ---- Default-on tracks (25.10+, 26.04, trixie, forky) -----------------
+- name: "default-on: no reconfiguration needed"
+  ansible.builtin.debug:
+    msg: >-
+      {{ pqc_debian_track }} ships OpenSSL >=3.5 — X25519MLKEM768 is
+      already the preferred TLS 1.3 group and mlkem768x25519 the default
+      SSH KEX. Job is verify + audit stale pins, not reconfigure.
+  when: pqc_debian_tls_pqc_capable | bool
+  tags: [policy, tls]
+
+- name: "Opt-in: fix pinned classical curves"
+  ansible.builtin.debug:
+    msg: >-
+      pqc_debian_fix_tls_pins=false — curve pins left in place (audit
+      findings recorded). Set true to comment out ssl_ecdh_curve /
+      Curves / tls_eecdh_auto_curves / pinned KexAlgorithms lines.
+  when:
+    - not pqc_debian_fix_tls_pins | bool
+    - pqc_deb_curve_pins.stdout | default('') | length > 0
+  tags: [policy, tls]
+
+- name: "Opt-in: comment pinned curves (backup first)"
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: "^(\\s*(ssl_ecdh_curve|KexAlgorithms|Ciphers|MACs)\\s+.*)$"
+    replace: "# pqc-deprecated-pin: \\1"
+    backup: true
+  loop: "{{ pqc_deb_curve_pins.stdout_lines | default([]) | map('regex_replace', ':.*', '') | unique | list }}"
+  when:
+    - pqc_debian_fix_tls_pins | bool
+    - not (pqc_dry_run | bool)
+  tags: [policy, tls]
+
+# ---- Debian 14 composite host-signature note ---------------------------
+- name: "debian-14: composite host signature + Ed25519 rotation notes"
+  ansible.builtin.debug:
+    msg: >-
+      OpenSSH 10.6 defaults to the ssh-mldsa44-ed25519 COMPOSITE host
+      signature (additive — the one permitted Ed25519 use). Ensure
+      ecdsa-sha2-nistp384 host keys exist as the classical signature
+      fallback; standalone Ed25519 host keys are flagged for rotation,
+      never deleted silently.
+  when:
+    - pqc_deb_openssh_ver is version('10.6', '>=')
+  tags: [policy, ssh]

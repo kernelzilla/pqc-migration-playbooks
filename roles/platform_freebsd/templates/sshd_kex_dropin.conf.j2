@@ -1,0 +1,4 @@
+# Managed by fluxcapacitor.pqc — SSH KEX ordering drop-in.
+# Stock FreeBSD sshd_config ships NO Include directive; drop-ins are
+# inert unless an operator adds `Include /etc/ssh/sshd_config.d/*.conf`.
+KexAlgorithms {{ pqc_kex_order }}

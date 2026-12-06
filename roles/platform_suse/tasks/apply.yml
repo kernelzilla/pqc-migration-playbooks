@@ -1,0 +1,160 @@
+---
+# Per-track policy application — mirrors platform_rhel but with
+# SUSE's own version facts and zypper modules.
+
+# ---- SLES 15 SP6 ------------------------------------------------------
+- name: "15sp6: verify sntrup761 default via crypto-policies"
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "update-crypto-policies --show 2>/dev/null || true"
+    - "sshd -T 2>/dev/null | grep -i '^kexalgorithms' || true"
+  register: pqc_suse_sp6_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_suse_track == '15sp6'
+  tags: [policy, ssh]
+
+- name: "15sp6: partial + contain (OpenSSL 3.1.4 — no TLS PQC)"
+  ansible.builtin.set_fact:
+    pqc_status: partial
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'tls', 'classification': 'contained', 'reason': 'SLES 15 SP6 OpenSSL {{ pqc_suse_openssl_ver
+      }} — no TLS PQC; never install third-party OpenSSL on SLES', 'recommended_action': 'upgrade to SLES 15 SP7 + SUSE-RU-2026:4110-1 or SLES 16'}, {'surface': 'ssh',
+      'classification': 'hybrid', 'reason': 'sntrup761x25519 default via crypto-policies — PQ but not NIST-standardized', 'recommended_action': 'SP7 advisory adds
+      mlkem768x25519 policy mapping'}, {'surface': 'tls-gnutls', 'classification': 'contained', 'reason': 'GnuTLS 3.8.x on 15 SP6 has no PQC backend', 'recommended_action':
+      'monitor vendor advisories'}] }}"
+  when: pqc_suse_track == '15sp6'
+  tags: [policy, contain]
+
+# ---- SLES 15 SP7 ------------------------------------------------------
+- name: "15sp7: OpenSSL floor precondition"
+  ansible.builtin.set_fact:
+    pqc_suse_sp7_precondition: "{{ pqc_suse_openssl_ver is version('3.5.0', '>=') }}"
+  when: pqc_suse_track == '15sp7'
+  tags: [policy]
+
+- name: "15sp7: opt-in minimal maintenance patch ({{ pqc_suse_sp7_advisory }})"
+  community.general.zypper:
+    name: "{{ pqc_suse_sp7_patch_packages }}"
+    state: latest
+    update_cache: true
+  when:
+    - pqc_suse_track == '15sp7'
+    - not pqc_suse_sp7_precondition | bool
+    - pqc_suse_apply_maintenance_patches | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  tags: [policy]
+
+- name: "15sp7: patch-declined fallback = SP6-style partial/contain"
+  ansible.builtin.set_fact:
+    pqc_status: partial
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{ 'surface': 'tls', 'classification': 'contained', 'reason': 'OpenSSL ' ~ pqc_suse_openssl_ver ~
+      ' <3.5.0 — ' ~ pqc_suse_sp7_advisory ~ ' maintenance update required; pqc_suse_apply_maintenance_patches=false', 'recommended_action': 'apply ' ~ pqc_suse_sp7_advisory
+      ~ ' (minimal set: ' ~ (pqc_suse_sp7_patch_packages | join(', ')) ~ ') or set the opt-in'}] }}"
+  when:
+    - pqc_suse_track == '15sp7'
+    - not pqc_suse_sp7_precondition | bool
+    - not pqc_suse_apply_maintenance_patches | bool
+  tags: [policy, contain]
+
+- name: "15sp7: apply vendor PQC policy when OpenSSL >=3.5.0"
+  ansible.builtin.command: "update-crypto-policies --set {{ pqc_suse_policy['15sp7'] }}"
+  when:
+    - pqc_suse_track == '15sp7'
+    - pqc_suse_sp7_precondition | bool
+    - pqc_suse_policy_before != pqc_suse_policy['15sp7']
+    - pqc_suse_policy_before != 'ABSENT'
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  changed_when: true
+  tags: [policy, tls]
+
+# ---- Leap 15.6 ---------------------------------------------------------
+- name: "leap-15.6: opt-in OBS security:tls repo (EXPERIMENTAL)"
+  community.general.zypper_repository:
+    name: security-tls
+    repo: "https://download.opensuse.org/repositories/security:/tls/15.6/"
+    state: present
+    auto_import_keys: true
+    disable_gpg_check: false
+  when:
+    - pqc_suse_track == 'leap-15.6'
+    - pqc_suse_leap_obs_tls_repo | bool
+    - not (pqc_dry_run | bool)
+  tags: [policy]
+
+- name: "leap-15.6: warn experimental repo + dup openssl-3 from it"
+  community.general.zypper:
+    name: openssl-3
+    state: latest
+    update_cache: true
+  when:
+    - pqc_suse_track == 'leap-15.6'
+    - pqc_suse_leap_obs_tls_repo | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  tags: [policy]
+
+- name: "leap-15.6: repo-flag-off = partial + doc pointer"
+  ansible.builtin.set_fact:
+    pqc_status: partial
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'tls', 'classification': 'contained', 'reason': 'Leap 15.6 TLS PQC requires OBS security:tls
+      repo (experimental/unsupported community repo); pqc_suse_leap_obs_tls_repo=false', 'recommended_action': 'opt in via pqc_suse_leap_obs_tls_repo or upgrade to
+      Leap 16.0'}] }}"
+  when:
+    - pqc_suse_track == 'leap-15.6'
+    - not pqc_suse_leap_obs_tls_repo | bool
+  tags: [policy, contain]
+
+- name: "leap-15.6 OBS warning"
+  ansible.builtin.debug:
+    msg: >-
+      OBS security:tls is an EXPERIMENTAL, UNSUPPORTED community repo —
+      openssl-3 3.5.3 from it is at your own risk. GPG check stays on.
+  when:
+    - pqc_suse_track == 'leap-15.6'
+    - pqc_suse_leap_obs_tls_repo | bool
+  tags: [policy]
+
+# ---- SLES 16.x / Leap 16.0 / Tumbleweed: assert-only -------------------
+- name: "default-on tracks: no policy mutation needed"
+  ansible.builtin.debug:
+    msg: >-
+      {{ pqc_suse_track }} ships PQC-on defaults (hybrid ML-KEM{{ ' + pure ML-DSA' if pqc_suse_track == '16.1+' else '' }});
+      assert-only path performs zero mutations.
+  when: pqc_suse_track in ['16.0', '16.1+', 'leap-16.0', 'tumbleweed']
+  tags: [policy, verify]
+
+# ---- Custom subpolicies ------------------------------------------------
+- name: Deploy .mod subpolicies
+  ansible.builtin.template:
+    src: subpolicy.mod.j2
+    dest: "/etc/crypto-policies/policies/modules/{{ item }}.mod"
+    mode: "0644"
+    backup: true
+  loop: "{{ pqc_suse_subpolicies }}"
+  vars:
+    pqc_mod_name: "{{ item }}"
+  when: pqc_suse_subpolicies | length > 0
+  tags: [policy]
+
+# ---- Restart whitelist -------------------------------------------------
+- name: Restart whitelisted services only
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: restarted
+  loop: "{{ pqc_suse_restart_services }}"
+  when:
+    - pqc_suse_restart_services | length > 0
+    - not (pqc_dry_run | bool)
+  tags: [policy]
+
+- name: sshd validation before whitelisted restart
+  ansible.builtin.command: "sshd -t"
+  changed_when: false
+  register: pqc_suse_sshd_t
+  failed_when: false
+  when:
+    - "'sshd' in pqc_suse_restart_services or 'sshd.service' in pqc_suse_restart_services"
+  tags: [policy, ssh]

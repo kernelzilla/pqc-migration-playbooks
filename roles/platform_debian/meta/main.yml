@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  author: fluxcapacitor.pqc
+  description: Debian/Ubuntu platform PQC layer (no crypto-policies — openssl.cnf, backports, provider builds)
+  license: Apache-2.0
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Debian
+      versions: ["bookworm", "trixie", "forky"]
+    - name: Ubuntu
+      versions: ["noble", "questing", "resolute"]
+  galaxy_tags: [pqc, debian, ubuntu, security]
+dependencies: []

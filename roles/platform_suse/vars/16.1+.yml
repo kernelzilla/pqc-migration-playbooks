@@ -1,0 +1,7 @@
+---
+# SLES 16.1 (GA Nov 10 2026) — digest §6
+pqc_suse_openssl_expected: "3.5.x"
+pqc_suse_openssh_expected: "10.x"
+pqc_suse_tls_pqc: true
+pqc_suse_gnutls_pqc: true
+pqc_suse_notes: "hybrid ML-KEM + pure ML-DSA default; ML-DSA kernel-module signing; pqcverification-zypp-plugin"

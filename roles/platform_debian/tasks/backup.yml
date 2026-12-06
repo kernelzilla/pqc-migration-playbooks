@@ -1,0 +1,19 @@
+---
+- name: Ensure backup dir
+  ansible.builtin.file:
+    path: "{{ pqc_backup_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Archive  # noqa command-instead-of-module — tarball creation needs tar, not unarchive openssl.cnf + ssh config (timestamped)
+  ansible.builtin.shell: >-
+    tar -C / -czf {{ pqc_backup_dir }}/debian-crypto-{{ ansible_date_time.epoch }}.tgz
+    etc/ssl/openssl.cnf etc/ssh 2>/dev/null || true
+  changed_when: true
+  failed_when: false
+
+- name: Record rollback command
+  ansible.builtin.set_fact:
+    pqc_deb_rollback_cmd: >-
+      tar -C / -xzf {{ pqc_backup_dir }}/debian-crypto-{{ ansible_date_time.epoch }}.tgz
+      && apt-get install openssh-server=<previous-version>

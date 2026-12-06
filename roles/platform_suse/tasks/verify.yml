@@ -1,0 +1,71 @@
+---
+# Verify negotiated algorithms — assert per track, skip-with-warning
+# unless pqc_strict.
+
+- name: Effective KEX + sshd order
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "sshd -T 2>/dev/null | grep -i '^kexalgorithms' || true"
+    - "ssh -G localhost 2>/dev/null | grep -i '^kexalgorithms' || true"
+  register: pqc_suse_kex_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  tags: [policy, verify, ssh]
+
+- name: Classify surfaces
+  ansible.builtin.set_fact:
+    pqc_suse_tls_class: >-
+      {{ 'pq-ready' if (pqc_suse_tls_groups | default('') | regex_search('(?i)x25519mlkem768|mlkem'))
+         or (pqc_suse_kem_algs | default('') | regex_search('(?i)ml-?kem'))
+         else 'classical-only' }}
+    pqc_suse_ssh_class: >-
+      {{ 'pq-ready' if 'mlkem768x25519' in (pqc_suse_ssh_kex_caps | default(''))
+         else 'hybrid' if 'sntrup761' in (pqc_suse_ssh_kex_caps | default(''))
+         else 'classical-only' }}
+
+- name: Assert TLS PQC on default-on tracks
+  ansible.builtin.assert:
+    that:
+      - pqc_suse_tls_class == 'pq-ready'
+    fail_msg: "PQC-on track {{ pqc_suse_track }} does not advertise hybrid groups"
+  ignore_errors: "{{ not (pqc_strict | bool) }}"
+  when: pqc_suse_track in ['16.0', '16.1+', 'leap-16.0', 'tumbleweed']
+  tags: [policy, verify]
+
+- name: Assert SSH mlkem on default-on tracks
+  ansible.builtin.assert:
+    that:
+      - pqc_suse_ssh_class == 'pq-ready'
+    fail_msg: "expected mlkem768x25519 in ssh -Q kex on {{ pqc_suse_track }}"
+  ignore_errors: "{{ not (pqc_strict | bool) }}"
+  when: pqc_suse_track in ['16.0', '16.1+', 'leap-16.0', 'tumbleweed']
+  tags: [policy, verify, ssh]
+
+- name: GnuTLS check on SLE 16 (leancrypto backend)
+  ansible.builtin.shell: "gnutls-cli --list 2>/dev/null | grep -iE 'mlkem|ml-kem|x25519' | head -5 || true"
+  register: pqc_suse_gnutls_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_suse_track in ['16.0', '16.1+']
+  tags: [policy, verify]
+
+- name: Local TLS probe (best-effort)
+  ansible.builtin.command: >-
+    sh -c 'printf "" | openssl s_client -groups X25519MLKEM768 -tls1_3 -connect 127.0.0.1:443 -brief </dev/null 2>&1 | head -3 || true'
+  register: pqc_suse_sclient
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_suse_tls_class == 'pq-ready'
+  tags: [policy, verify]
+
+- name: Populate platform facts
+  ansible.builtin.set_fact:
+    pqc_platform_facts: "{{ pqc_platform_facts | default({}) | combine({'tls': {'classification': pqc_suse_tls_class, 'negotiated_check_cmd': 'openssl s_client -groups
+      X25519MLKEM768 -tls1_3 -connect <host>:443 -brief', 'floor_met': pqc_suse_tls_class == 'pq-ready', 'evidence': pqc_suse_tls_groups | default('') | truncate(500)},
+      'ssh': {'classification': pqc_suse_ssh_class, 'negotiated_check_cmd': 'ssh -vvv -oKexAlgorithms=mlkem768x25519-sha256 <host> true', 'floor_met': pqc_suse_ssh_class
+      in ['pq-ready', 'hybrid'], 'evidence': pqc_suse_kex_probe.results[0].stdout | default('') | trim}, 'ipsec': {'classification': 'unmeasured', 'negotiated_check_cmd':
+      'swanctl --list-sas | grep ML_KEM (VPN role)', 'floor_met': false}}) }}"
+  tags: [policy, verify]

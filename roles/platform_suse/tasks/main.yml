@@ -1,0 +1,65 @@
+---
+- name: Gate check
+  when:
+    - pqc_enabled | bool
+    - pqc_policy_enabled | bool
+    - ansible_os_family == 'Suse'
+  block:
+    - name: Detect variant + track
+      ansible.builtin.include_tasks: detect.yml
+      tags: [policy]
+
+    - name: Transactional systems — never write
+      ansible.builtin.set_fact:
+        pqc_status: skipped-transactional
+        pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'platform', 'classification': 'contained', 'reason': 'transactional/immutable variant
+          (transactional-update managed, read-only root, snapshot boots) — normal package/config writes are wrong here', 'recommended_action': 'see docs/platform-suse.md
+          transactional procedure: transactional-update shell + reboot-driven snapshots'}] }}"
+      when: pqc_suse_variant == 'transactional'
+      tags: [policy, contain]
+
+    - name: Strict-mode transactional notice (still writes nothing)
+      ansible.builtin.fail:
+        msg: >-
+          pqc_strict: this host is a transactional/immutable variant —
+          the role writes nothing by design. Use transactional-update
+          per docs/platform-suse.md.
+      when:
+        - pqc_strict | bool
+        - pqc_suse_variant == 'transactional'
+      tags: [policy]
+
+    - name: Continue on non-transactional variants
+      when:
+        - pqc_suse_variant != 'transactional'
+        - pqc_suse_track != 'unknown' or pqc_strict | bool
+      block:
+        - name: Backup crypto-policies state
+          ansible.builtin.include_tasks: backup.yml
+          tags: [policy]
+          when: not (pqc_dry_run | bool)
+
+        - name: Apply per-track policy
+          ansible.builtin.include_tasks: apply.yml
+          tags: [policy, tls, ssh, contain]
+
+        - name: strongSwan opt-in
+          ansible.builtin.include_tasks: strongswan.yml
+          tags: [policy, vpn]
+          when: pqc_suse_strongswan | bool
+
+        - name: Verify negotiated algorithms
+          ansible.builtin.include_tasks: verify.yml
+          tags: [policy, verify]
+
+        - name: Register platform results
+          ansible.builtin.include_tasks: register.yml
+          tags: [policy, verify]
+
+- name: Role disabled / wrong family notice
+  ansible.builtin.debug:
+    msg: >-
+      platform_suse skipped: pqc_enabled={{ pqc_enabled }},
+      pqc_policy_enabled={{ pqc_policy_enabled }},
+      os_family={{ ansible_os_family }}.
+  when: not (pqc_enabled | bool and pqc_policy_enabled | bool and ansible_os_family == 'Suse')

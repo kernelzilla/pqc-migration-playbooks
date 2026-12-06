@@ -1,0 +1,106 @@
+---
+# OpenSSH surface — 15.x/14.4+: mlkem already default; 14.3: pin mlkem
+# first (sntrup761 still preferred); <=14.2: sntrup761 is the floor.
+
+- name: Ensure drop-in dir exists (stock FreeBSD ships none)
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+  when:
+    - pqc_freebsd_track in ['14.3', '<=14.2']
+    - not (pqc_dry_run | bool)
+  tags: [policy, ssh]
+
+# Detect-before-configure: intersect the desired order with `ssh -Q kex`
+# so the drop-in never names an algorithm the local sshd rejects
+# (OpenSSH <10 only knows sntrup761x25519-sha512@openssh.com; mlkem
+# arrives in 10.x). Ordering follows the wanted list.
+- name: Resolve KEX pin order against local ssh capabilities
+  ansible.builtin.set_fact:
+    pqc_fb_kex_order: "{{ pqc_fb_kex_wanted | select('in', (pqc_freebsd_facts.ssh_kex_caps | default('')).split('\n'))
+      | join(',') }}"
+  vars:
+    pqc_fb_kex_wanted:
+      - mlkem768x25519-sha256
+      - sntrup761x25519-sha512
+      - sntrup761x25519-sha512@openssh.com
+      - curve25519-sha256
+      - curve25519-sha256@libssh.org
+      - ecdh-sha2-nistp384
+  when: pqc_freebsd_track in ['14.3', '<=14.2']
+  tags: [policy, ssh]
+
+- name: Drop-in pinning the best supported KEX first (14.3/<=14.2)
+  ansible.builtin.template:
+    src: sshd_kex_dropin.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-pqc-kex.conf
+    mode: "0644"
+    backup: true
+  vars:
+    pqc_kex_order: "{{ pqc_fb_kex_order }}"
+  when:
+    - pqc_freebsd_track in ['14.3', '<=14.2']
+    - pqc_fb_kex_order | default('') | length > 0
+    - not (pqc_dry_run | bool)
+  notify: Validate sshd
+  tags: [policy, ssh]
+
+- name: "14.3/<=14.2 need an Include directive for drop-ins"
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    line: "Include /etc/ssh/sshd_config.d/*.conf"
+    insertbefore: "^#?Port"
+    backup: true
+  when:
+    - pqc_freebsd_track in ['14.3', '<=14.2']
+    - "'Include' not in (pqc_freebsd_facts.sshd_pin_lines | default(''))"
+    - not (pqc_dry_run | bool)
+  notify: Validate sshd
+  tags: [policy, ssh]
+
+- name: "Drop-in note — stock sshd_config ships no Include"
+  ansible.builtin.debug:
+    msg: >-
+      Stock FreeBSD sshd_config ships no Include directive — files under
+      /etc/ssh/sshd_config.d/ are inert without one; the role added it.
+      The stale drop-in dir is still audited separately.
+  when: pqc_freebsd_track in ['14.3', '<=14.2']
+  tags: [policy, ssh]
+
+- name: Audit stale KEX pins in sshd_config + drop-in dir + portable etc
+  ansible.builtin.set_fact:
+    pqc_fb_stale_pins: "{{ pqc_freebsd_facts.sshd_pin_lines | default('') }}"
+
+- name: Comment out non-mlkem-first KexAlgorithms (opt-in, 15.x default true)
+  ansible.builtin.replace:
+    path: /etc/ssh/sshd_config
+    regexp: "^(KexAlgorithms\\s+(?!mlkem768x25519).+)$"
+    replace: "# pqc-stale-pin: \\1"
+    backup: true
+  when:
+    - pqc_freebsd_remove_stale_pins | bool
+    - pqc_freebsd_track in ['15', '14.4+']
+    - "'KexAlgorithms' in (pqc_fb_stale_pins | default(''))"
+    - "'mlkem768x25519' not in (pqc_fb_stale_pins | default(''))"
+    - not (pqc_dry_run | bool)
+  notify: Validate sshd
+  tags: [policy, ssh]
+
+- name: Verify effective KEX order via sshd -T
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{ 'surface': 'ssh', 'classification': 'pq-ready' if 'mlkem768x25519' in (pqc_freebsd_facts.sshd_effective_kex
+      | default('')) else 'hybrid' if 'sntrup761' in (pqc_freebsd_facts.sshd_effective_kex | default('')) else 'classical-only', 'reason': 'effective KEX from sshd
+      -T: ' ~ (pqc_freebsd_facts.sshd_effective_kex | default('unavailable') | truncate(120)), 'evidence': pqc_freebsd_facts.sshd_effective_kex | default('')}] }}"
+  tags: [policy, ssh, verify]
+
+- name: Composite host-signature note (OpenSSH >=10.6)
+  ansible.builtin.debug:
+    msg: >-
+      Base OpenSSH >=10.6 defaults ssh-mldsa44-ed25519 composite host
+      signatures (additive — sole permitted Ed25519 use); keep
+      ecdsa-sha2-nistp384 host keys as classical signature fallback.
+  when: pqc_freebsd_facts.ssh_version | default('0', true) is version('10.6', '>=')
+  tags: [policy, ssh]

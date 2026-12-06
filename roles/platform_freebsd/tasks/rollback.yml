@@ -1,0 +1,31 @@
+---
+# Rollback — restore backups, remove managed artifacts.
+
+- name: Remove managed sshd drop-in
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d/00-pqc-kex.conf
+    state: absent
+  notify: Validate sshd
+
+- name: Remove oqsprovider openssl.cnf stanza
+  ansible.builtin.blockinfile:
+    path: /etc/ssl/openssl.cnf
+    marker: "# {mark} fluxcapacitor.pqc oqsprovider"
+    state: absent
+    backup: true
+
+- name: Remove swanctl drop-in + rosenpass rc script
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /usr/local/etc/swanctl/conf.d/pqc.conf
+    - /usr/local/etc/rc.d/rosenpass
+
+- name: Report rollback scope
+  ansible.builtin.debug:
+    msg: >-
+      FreeBSD rollback: managed drop-ins removed; restore .bak files for
+      sshd_config/loader.conf/openssl.cnf edits; `pkg delete` for
+      strongswan/rosenpass/oqsprovider if desired; oqsprovider removal
+      requires removing the provider_sect stanza first.

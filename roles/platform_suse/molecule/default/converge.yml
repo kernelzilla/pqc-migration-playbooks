@@ -1,0 +1,6 @@
+---
+- name: Converge — platform_suse
+  hosts: all
+  gather_facts: true
+  roles:
+    - role: platform_suse

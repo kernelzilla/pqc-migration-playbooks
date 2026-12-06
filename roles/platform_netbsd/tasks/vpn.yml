@@ -1,0 +1,66 @@
+---
+# VPN — racoon is NEVER configured (abandoned IKEv1, upstream dead
+# since 2014). strongSwan >=6.0.2 source build is opt-in; rosenpass is
+# unpackaged (source build or out-of-band PSK procedure).
+
+- name: racoon containment finding (never configure)
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'ipsec', 'service': 'racoon', 'classification': 'contained', 'reason': 'racoon is an
+      abandoned IKEv1 daemon (upstream dead since 2014, known issues) — it cannot be made PQ-safe and this role never configures it', 'recommended_action': 'disable
+      racoon=YES in /etc/rc.conf; replace with strongSwan >=6.0.2 source build', 'evidence': pqc_netbsd_facts.racoon_evidence | default('')}] }}"
+  when: pqc_netbsd_facts.racoon_evidence | default('') | length > 0
+  tags: [policy, vpn, contain]
+
+- name: pkgsrc-wip strongSwan too-old note
+  ansible.builtin.debug:
+    msg: >-
+      pkgsrc-wip strongSwan is 5.7.1 — too old for RFC 9370 (needs
+      >=6.0.0, preferably >=6.0.2 for the OpenSSL 3.5 backend). Default
+      path classifies IPsec contained; pqc_netbsd_strongswan_source
+      enables an idempotent source build.
+  tags: [policy, vpn]
+
+- name: strongSwan source build (opt-in, idempotent)
+  ansible.builtin.command: >-
+    sh -c 'cd /tmp && test -x /usr/pkg/sbin/swanctl && exit 0;
+    ftp -o strongswan-{{ pqc_netbsd_strongswan_version }}.tar.bz2
+    https://download.strongswan.org/strongswan-{{ pqc_netbsd_strongswan_version }}.tar.bz2 &&
+    tar -xjf strongswan-{{ pqc_netbsd_strongswan_version }}.tar.bz2 &&
+    cd strongswan-{{ pqc_netbsd_strongswan_version }} &&
+    ./configure --prefix=/usr/pkg --enable-ml &&
+    make && make install'
+  args:
+    creates: /usr/pkg/sbin/swanctl
+  failed_when: false
+  when:
+    - pqc_netbsd_strongswan_source | bool
+    - pqc_netbsd_facts.pkgsrc_tree | bool or pqc_netbsd_strongswan_source | bool
+    - not (pqc_dry_run | bool)
+    - not ansible_check_mode | bool
+  tags: [policy, vpn]
+
+- name: strongSwan swanctl conn template
+  ansible.builtin.template:
+    src: strongswan-swanctl.conf.j2
+    dest: /usr/pkg/etc/swanctl/conf.d/pqc.conf
+    mode: "0644"
+    backup: true
+  when:
+    - pqc_netbsd_strongswan_source | bool
+    - not (pqc_dry_run | bool)
+  tags: [policy, vpn]
+
+- name: IPsec contained finding (default path)
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'ipsec', 'classification': 'contained', 'reason': 'no packaged IKEv2 with RFC 9370 on
+      NetBSD (pkgsrc-wip strongSwan 5.7.1 too old; no libreswan)', 'recommended_action': 'pqc_netbsd_strongswan_source=true builds >=6.0.2 from source, or accept
+      contained'}] }}"
+  when: not pqc_netbsd_strongswan_source | bool
+  tags: [policy, vpn, contain]
+
+- name: rosenpass unpackaged note
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'wireguard', 'classification': 'unmeasured', 'reason': 'rosenpass is unpackaged on NetBSD
+      — source build (pqc_netbsd_rosenpass_source) or out-of-band PQ PSK rotation procedure', 'recommended_action': 'see docs/vpn-pqc.md out-of-band PSK rotation'}]
+      }}"
+  tags: [policy, vpn]

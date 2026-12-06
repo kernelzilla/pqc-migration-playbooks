@@ -1,0 +1,108 @@
+---
+# Variant + track detection — parse /etc/os-release, detect
+# transactional systems by mechanism, not name.
+
+- name: Read os-release + transactional markers
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "cat /etc/os-release 2>/dev/null || true"
+    - "command -v transactional-update 2>/dev/null || true"
+    - "test -f /etc/transactional-update.conf && echo TU-CONF || true"
+    - "findmnt -n -o OPTIONS / 2>/dev/null | grep -w ro || true"
+    - "rpm -q --qf '%{VERSION}' openssl-3 2>/dev/null || openssl version | awk '{print $2}' || true"
+    - "update-crypto-policies --show 2>/dev/null || echo ABSENT"
+    - "SUSEConnect --status-text 2>/dev/null || echo not-sles"
+    - "rpm -q pqcverification-zypp-plugin >/dev/null 2>&1 && echo INSTALLED || true"
+    - "ssh -Q kex 2>/dev/null || true"
+    - "openssl list -kem-algorithms 2>/dev/null | head -20 || true"
+    - "openssl list -tls-groups 2>/dev/null | head -30 || true"
+  register: pqc_suse_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Parse os-release fields
+  vars:
+    osr: "{{ pqc_suse_probe.results[0].stdout | default('') }}"
+    osr_id: "{{ osr | regex_search('(?m)^ID=\"?([^\"\\n]+)', '\\1') | default([]) | first | default('') }}"
+    osr_like: "{{ osr | regex_search('(?m)^ID_LIKE=\"?([^\"\\n]+)', '\\1') | default([]) | first | default('') }}"
+    osr_ver: "{{ osr | regex_search('(?m)^VERSION_ID=\"?([^\"\\n]+)', '\\1') | default([]) | first | default(ansible_distribution_version) }}"
+  ansible.builtin.set_fact:
+    pqc_suse_osr_id: "{{ osr_id }}"
+    pqc_suse_osr_ver: "{{ osr_ver }}"
+    pqc_suse_transactional: >-
+      {{ (pqc_suse_probe.results[1].stdout | default('') | length > 0)
+         or (pqc_suse_probe.results[2].stdout | default('') | length > 0)
+         or (pqc_suse_probe.results[3].stdout | default('') | length > 0) }}
+
+- name: Variant classification
+  ansible.builtin.set_fact:
+    pqc_suse_variant: >-
+      {{ 'transactional' if pqc_suse_transactional | bool
+         else 'sles' if pqc_suse_osr_id in ['sles', 'suse_linux_enterprise_server']
+         else 'leap' if pqc_suse_osr_id in ['opensuse-leap', 'opensuse', 'leap']
+         else 'tumbleweed' if pqc_suse_osr_id in ['opensuse-tumbleweed', 'opensuse-microos', 'tumbleweed'] or ansible_distribution == 'openSUSE Tumbleweed'
+         else 'unknown' }}
+
+- name: Track bucketing (non-overlapping)
+  vars:
+    tv: "{{ pqc_suse_osr_ver | default('0') }}"
+  ansible.builtin.set_fact:
+    pqc_suse_track: >-
+      {{ 'tumbleweed' if pqc_suse_variant == 'tumbleweed'
+         else 'unknown' if pqc_suse_variant not in ['sles', 'leap']
+         else '16.1+' if tv is version('16.1', '>=')
+         else 'leap-16.0' if (pqc_suse_variant == 'leap' and tv is version('16.0', '>='))
+         else '16.0' if tv is version('16.0', '>=')
+         else 'leap-15.6' if (pqc_suse_variant == 'leap' and tv is version('15.6', '>='))
+         else '15sp7' if tv is version('15.7', '>=')
+         else '15sp6' if tv is version('15.6', '>=')
+         else 'unknown' }}
+
+- name: Component facts
+  ansible.builtin.set_fact:
+    pqc_suse_openssl_ver: "{{ pqc_suse_probe.results[4].stdout | trim | regex_search('\\d+\\.\\d+\\.\\d+\\w*') | default('0.0.0') }}"
+    pqc_suse_policy_before: "{{ pqc_suse_probe.results[5].stdout | trim }}"
+    pqc_suse_registered: "{{ 'Not Registered' not in (pqc_suse_probe.results[6].stdout | default('')) }}"
+    pqc_suse_zypper_plugin: "{{ pqc_suse_probe.results[7].stdout | default('') | length > 0 }}"
+    pqc_suse_ssh_kex_caps: "{{ pqc_suse_probe.results[8].stdout | default('') }}"
+    pqc_suse_kem_algs: "{{ pqc_suse_probe.results[9].stdout | default('') }}"
+    pqc_suse_tls_groups: "{{ pqc_suse_probe.results[10].stdout | default('') }}"
+
+- name: Load per-track vars
+  ansible.builtin.include_vars: "{{ pqc_suse_track }}.yml"
+  failed_when: false
+
+- name: SLES registration warning (never registers)
+  ansible.builtin.debug:
+    msg: >-
+      SUSEConnect reports unregistered — the {{ pqc_suse_sp7_advisory }}
+      maintenance update cannot be fetched without registration. The
+      role never registers; register via SUSEConnect/SCC first.
+  when:
+    - pqc_suse_variant == 'sles'
+    - not pqc_suse_registered | bool
+  tags: [policy]
+
+- name: 16.1 extras — detect/report only
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [ {'surface': 'platform', 'classification': 'unmeasured', 'feature': 'pqcverification-zypp-plugin',
+      'reason': 'installed=' ~ (pqc_suse_zypper_plugin | bool) ~ ' — install via pqc_suse_pqc_zypper_plugin'}, {'surface': 'platform', 'classification': 'unmeasured',
+      'feature': 'ML-DSA kernel-module signing', 'reason': 'SLES 16.1 capability — detect/report only in this role'}] }}"
+  when: pqc_suse_track == '16.1+'
+  tags: [policy]
+
+- name: Install zypper plugin (opt-in)
+  community.general.zypper:
+    name: pqcverification-zypp-plugin
+    state: present
+  when:
+    - pqc_suse_track == '16.1+'
+    - pqc_suse_pqc_zypper_plugin | bool
+    - not (pqc_dry_run | bool)
+  tags: [policy]
+
+- name: Unknown track warning
+  ansible.builtin.debug:
+    msg: "Untracked SUSE variant/release '{{ pqc_suse_variant }}/{{ pqc_suse_osr_ver }}' — skipping unless pqc_strict."
+  when: pqc_suse_track == 'unknown'

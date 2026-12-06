@@ -1,0 +1,43 @@
+---
+# Orchestration — detect → backup → apply → verify. All tasks tagged
+# `policy`; domain tags added where applicable.
+
+- name: Gate check
+  when:
+    - pqc_enabled | bool
+    - pqc_policy_enabled | bool
+    - ansible_os_family == 'RedHat'
+  block:
+    - name: Detect platform facts
+      ansible.builtin.include_tasks: detect.yml
+      tags: [policy]
+
+    - name: Backup crypto-policies state
+      ansible.builtin.include_tasks: backup.yml
+      tags: [policy]
+      when: not (pqc_dry_run | bool)
+
+    - name: Apply policy for the release track
+      ansible.builtin.include_tasks: apply.yml
+      tags: [policy, tls, ssh, contain, pure_pqc]
+
+    - name: IPsec capability (opt-in)
+      ansible.builtin.include_tasks: ipsec.yml
+      tags: [policy, vpn]
+      when: pqc_rhel_ipsec_backend != 'none' or pqc_rhel_epel_strongswan | bool
+
+    - name: Verify negotiated algorithms
+      ansible.builtin.include_tasks: verify.yml
+      tags: [policy, verify]
+
+    - name: Register platform results
+      ansible.builtin.include_tasks: register.yml
+      tags: [policy, verify]
+
+- name: Role disabled / wrong family notice
+  ansible.builtin.debug:
+    msg: >-
+      platform_rhel skipped: pqc_enabled={{ pqc_enabled }},
+      pqc_policy_enabled={{ pqc_policy_enabled }},
+      os_family={{ ansible_os_family }}.
+  when: not (pqc_enabled | bool and pqc_policy_enabled | bool and ansible_os_family == 'RedHat')

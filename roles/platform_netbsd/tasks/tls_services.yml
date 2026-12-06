@@ -1,0 +1,52 @@
+---
+# TLS services — curve-pin audit (always) + per-daemon group config
+# through supported directives only; restart whitelist.
+
+- name: Detect TLS daemons (pkgsrc + base)
+  ansible.builtin.set_fact:
+    pqc_nb_tls_daemons: "{{ pqc_netbsd_facts.pkgs | default([]) | select('match', '^(nginx|apache|haproxy|lighttpd|postfix)') | map('regex_replace', '-.*', '') |
+      unique | list }}"
+
+- name: Audit curve pins
+  ansible.builtin.command: >-
+    sh -c 'grep -rEn "ssl_ecdh_curve|Curves|tls_eecdh" /usr/pkg/etc/nginx
+    /usr/pkg/etc/httpd /usr/pkg/etc/haproxy /usr/pkg/etc/lighttpd
+    /usr/pkg/etc/postfix /etc/openssl 2>/dev/null | head -40 || true'
+  register: pqc_nb_tls_pins
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Record findings
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'tls', 'type': 'curve_pin_audit', 'classification': 'unmeasured', 'reason': 'pinned
+      classical curve lists silently kill PQC', 'evidence': pqc_nb_tls_pins.stdout | default('') | truncate(1000)}] }}"
+  when: pqc_nb_tls_pins.stdout | default('') | length > 0
+  tags: [policy, tls]
+
+- name: "10.x configtest-vs-startup warning"
+  ansible.builtin.debug:
+    msg: >-
+      Adding PQ group names on OpenSSL <3.5/non-provider setups passes
+      configtest but fails at service start — the role validated the
+      LINKED library and provider list, not `openssl version`.
+  when: pqc_netbsd_track == '10'
+  tags: [policy, tls]
+
+- name: Restart whitelist note
+  ansible.builtin.debug:
+    msg: >-
+      pqc_netbsd_restart_services empty — audit-and-report only.
+      Daemons: {{ pqc_nb_tls_daemons | join(', ') | default('none detected') }}.
+  when: pqc_netbsd_restart_services | length == 0
+  tags: [policy, tls]
+
+- name: Restart whitelisted services (rc.d/service)
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: restarted
+  loop: "{{ pqc_netbsd_restart_services }}"
+  when:
+    - pqc_netbsd_restart_services | length > 0
+    - not (pqc_dry_run | bool)
+  tags: [policy, tls]

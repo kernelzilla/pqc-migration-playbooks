@@ -1,0 +1,8 @@
+---
+# FreeBSD 14.x floors — digest §6
+pqc_fb_base_openssl_floor: "3.0"
+pqc_fb_oqsprovider_pkg: openssl-oqsprovider # 0.12.0 → liboqs 0.16.0
+pqc_fb_ssh_notes:
+  "14.4+": "OpenSSH 10.0p2 in base — mlkem default"
+  "14.3": "OpenSSH 9.9p2 — mlkem supported, sntrup761 preferred; pin mlkem first"
+  "<=14.2": "OpenSSH <=9.8 — sntrup761 is the floor"

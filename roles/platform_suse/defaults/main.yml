@@ -1,0 +1,33 @@
+---
+# platform_suse defaults — every var prefixed pqc_.
+
+pqc_enabled: true
+pqc_policy_enabled: true
+pqc_strict: false
+pqc_dry_run: false
+pqc_experimental: false
+pqc_pure_ack: false
+pqc_backup_dir: /var/backups/pqc
+
+# Per-track policy map — overridden by vars/<track>.yml
+pqc_suse_policy:
+  "15sp6": CONTAIN
+  "15sp7": "DEFAULT:PQ"
+  "16.0": assert
+  "16.1+": assert
+  "leap-15.6": CONTAIN
+  "leap-16.0": assert
+  "tumbleweed": assert
+
+pqc_suse_subpolicies: []
+pqc_suse_restart_services: [] # report-only default
+
+# Opt-ins
+pqc_suse_apply_maintenance_patches: false # SP7: apply SUSE-RU-2026:4110-1 minimal set
+pqc_suse_leap_obs_tls_repo: false # Leap 15.6: experimental OBS security:tls
+pqc_suse_strongswan: false # OBS network:vpn (SLES/Leap) or OSS (TW)
+pqc_suse_pqc_zypper_plugin: false # 16.1: install pqcverification-zypp-plugin
+
+# Vendor advisory identifiers (kept in vars, not hardcoded)
+pqc_suse_sp7_advisory: "SUSE-RU-2026:4110-1"
+pqc_suse_sp7_patch_packages: [openssl-3, crypto-policies, openssh]

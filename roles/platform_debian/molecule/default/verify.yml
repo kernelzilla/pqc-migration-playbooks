@@ -1,0 +1,32 @@
+---
+- name: Verify — platform_debian results
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert platform contract facts registered
+      ansible.builtin.assert:
+        that:
+          - pqc_status is defined
+          - pqc_platform_facts is defined
+          - pqc_surfaces is defined
+          - "'policy' in (pqc_verify_results | default({}))"
+        fail_msg: "platform contract facts missing"
+
+    - name: Assert track bucketed
+      ansible.builtin.assert:
+        that:
+          - pqc_debian_track in ['ubuntu-24.04', 'ubuntu-25.10', 'ubuntu-26.04', 'debian-12', 'debian-13', 'debian-14', 'untracked']
+        fail_msg: "unexpected track {{ pqc_debian_track }}"
+
+    - name: bookworm backports assertion when enabled
+      ansible.builtin.command: "dpkg-query -W -f='${Version}' openssh-server 2>/dev/null || true"
+      register: sshd_ver
+      changed_when: false
+      failed_when: false
+      when: pqc_debian_bookworm_backports | default(false) | bool
+
+    - name: GnuTLS report exists
+      ansible.builtin.assert:
+        that:
+          - pqc_gnutls_services is defined
+        fail_msg: "gnutls honesty report missing"

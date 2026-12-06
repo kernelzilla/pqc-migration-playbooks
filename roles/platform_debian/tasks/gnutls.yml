@@ -1,0 +1,43 @@
+---
+# GnuTLS honesty check — there is NO usable PQC for GnuTLS on
+# Debian/Ubuntu (no leancrypto, no liboqs/oqsprovider in archive;
+# leancrypto ITP #1109762). Report, never fake.
+
+- name: Enumerate GnuTLS-linked installed packages
+  ansible.builtin.shell: "apt-cache rdepends --installed libgnutls30 2>/dev/null | tail -n +3 | head -50 || true"
+  register: pqc_deb_gnutls_pkgs
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: ldd scan of common GnuTLS daemons
+  ansible.builtin.command: >-
+    sh -c 'for b in gnutls-cli exim4 cupsd samba winbindd qemu-system-x86_64; do
+    p=$(command -v $b 2>/dev/null) && ldd "$p" 2>/dev/null | grep -q libgnutls && echo "$b"; done || true'
+  register: pqc_deb_gnutls_ldd
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Record GnuTLS-linked services
+  ansible.builtin.set_fact:
+    pqc_gnutls_services: "{{ ((pqc_deb_gnutls_pkgs.stdout_lines | default([]) | map('trim') | list) + (pqc_deb_gnutls_ldd.stdout_lines | default([]))) | unique |
+      list }}"
+
+- name: Containment finding for every GnuTLS service
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'tls-gnutls', 'classification': 'contained', 'service': item, 'reason': 'GnuTLS {{ pqc_deb_gnutls_ver
+      }} has no usable PQC on Debian/Ubuntu (no leancrypto/liboqs in archive; ITP #1109762)', 'recommended_action': 'no remediation path exists — monitor ITP #1109762;
+      classify as classical floor'}] }}"
+  loop: "{{ pqc_gnutls_services | default([]) | select | list }}"
+  loop_control:
+    label: "gnutls: {{ item }}"
+  tags: [policy, contain]
+
+- name: GnuTLS finding when none detected
+  ansible.builtin.set_fact:
+    pqc_policy_findings: "{{ pqc_policy_findings | default([]) + [{'surface': 'tls-gnutls', 'classification': 'classical-only', 'reason': 'libgnutls30 {{ pqc_deb_gnutls_ver
+      }} installed but no GnuTLS-linked daemons detected; GnuTLS still has no PQC path on this family', 'recommended_action': 'report-only — nothing to configure'}]
+      }}"
+  when: pqc_gnutls_services | default([]) | length == 0
+  tags: [policy, contain]

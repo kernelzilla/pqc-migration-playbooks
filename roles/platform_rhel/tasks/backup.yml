@@ -1,0 +1,24 @@
+---
+# Backup — archive /etc/crypto-policies before any mutation.
+
+- name: Ensure backup dir
+  ansible.builtin.file:
+    path: "{{ pqc_backup_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Archive  # noqa command-instead-of-module — tarball creation needs tar, not unarchive /etc/crypto-policies (timestamped tarball)
+  # noqa command-instead-of-module — timestamped tarball creation; unarchive cannot create archives
+  ansible.builtin.shell: >-
+    tar -C / -czf {{ pqc_backup_dir }}/crypto-policies-{{ ansible_date_time.epoch }}.tgz
+    etc/crypto-policies
+  args:
+    creates: "{{ pqc_backup_dir }}/crypto-policies-{{ ansible_date_time.epoch }}.tgz"
+  changed_when: true
+  when: pqc_rhel_crypto_policies_present | bool
+
+- name: Record rollback command
+  ansible.builtin.set_fact:
+    pqc_rhel_rollback_cmd: >-
+      update-crypto-policies --set '{{ pqc_rhel_policy_before }}'
+      && tar -C / -xzf {{ pqc_backup_dir }}/crypto-policies-{{ ansible_date_time.epoch }}.tgz

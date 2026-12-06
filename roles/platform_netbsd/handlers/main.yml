@@ -1,0 +1,10 @@
+---
+- name: Validate sshd
+  ansible.builtin.command: "sshd -t"
+  listen: Validate sshd
+  changed_when: false
+  failed_when: false
+
+- name: Rollback netbsd platform
+  ansible.builtin.include_tasks: rollback.yml
+  listen: Rollback netbsd platform

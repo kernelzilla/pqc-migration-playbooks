@@ -1,0 +1,46 @@
+---
+# Register pqc_status / pqc_platform_facts / pqc_surfaces[] /
+# pqc_verify_results.policy.
+
+- name: Classify surfaces
+  ansible.builtin.set_fact:
+    pqc_nb_tls_class: >-
+      {{ 'pq-ready' if (pqc_netbsd_track == '11' and (pqc_netbsd_facts.tls_groups | regex_search('(?i)mlkem')))
+         else 'hybrid' if (pqc_netbsd_track == '10' and 'oqsprovider' in (pqc_nb_oqs_check.stdout | default('')))
+         else 'classical-only' }}
+    pqc_nb_ssh_class: >-
+      {{ 'pq-ready' if 'mlkem768x25519' in (pqc_netbsd_facts.ssh_kex_caps | default(''))
+         else 'hybrid' if 'sntrup' in (pqc_netbsd_facts.ssh_kex_caps | default(''))
+         else 'classical-only' }}
+    pqc_nb_ipsec_class: >-
+      {{ 'contained' if (pqc_netbsd_facts.racoon_evidence | default('') | length > 0)
+         else 'unmeasured' if not pqc_netbsd_strongswan_source | bool
+         else 'pq-ready' }}
+
+- name: Platform facts
+  ansible.builtin.set_fact:
+    pqc_platform_facts: "{{ pqc_platform_facts | default({}) | combine({'tls': {'classification': pqc_nb_tls_class, 'negotiated_check_cmd': 'openssl s_client -groups
+      X25519MLKEM768 -tls1_3 -connect <host>:443 -brief (10.x: oqsprovider group)', 'floor_met': pqc_nb_tls_class in ['pq-ready', 'hybrid'], 'evidence': pqc_netbsd_facts.tls_groups
+      | default('') | truncate(500)}, 'ssh': {'classification': pqc_nb_ssh_class, 'negotiated_check_cmd': 'ssh -vvv -oKexAlgorithms=mlkem768x25519-sha256 <host> true',
+      'floor_met': pqc_nb_ssh_class in ['pq-ready', 'hybrid'], 'evidence': pqc_netbsd_facts.sshd_effective_kex | default('') | trim}, 'ipsec': {'classification':
+      pqc_nb_ipsec_class, 'negotiated_check_cmd': 'swanctl --list-sas | grep ML_KEM', 'floor_met': pqc_nb_ipsec_class == 'pq-ready'}}) }}"
+
+- name: Platform status
+  ansible.builtin.set_fact:
+    pqc_status: >-
+      {{ 'pq-ready' if (pqc_nb_tls_class == 'pq-ready' and pqc_nb_ssh_class == 'pq-ready')
+         else 'hybrid' if (pqc_nb_tls_class == 'hybrid' or pqc_nb_ssh_class == 'hybrid')
+         else pqc_status | default('partial') }}
+
+- name: Normalized surface entries
+  ansible.builtin.set_fact:
+    pqc_surfaces: "{{ pqc_surfaces | default([]) + [(pqc_platform_facts.tls | default({})) | combine({'surface': 'tls', 'platform': 'netbsd', 'release_track': pqc_netbsd_track}),
+      (pqc_platform_facts.ssh | default({})) | combine({'surface': 'ssh', 'platform': 'netbsd', 'release_track': pqc_netbsd_track}), (pqc_platform_facts.ipsec | default({}))
+      | combine({'surface': 'ipsec', 'platform': 'netbsd', 'release_track': pqc_netbsd_track})] }}"
+
+- name: Merge into pqc_verify_results.policy
+  ansible.builtin.set_fact:
+    pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'policy': (pqc_verify_results | default({})).policy | default({}) | combine({'platform': 'netbsd',
+      'distribution': ansible_distribution, 'version': ansible_distribution_version, 'release_track': pqc_netbsd_track, 'status': pqc_status | default('partial'),
+      'base_openssl': pqc_netbsd_facts.base_openssl, 'pkgsrc_sshd': pqc_netbsd_pkgsrc_sshd | bool, 'racoon_present': pqc_netbsd_facts.racoon_evidence | default('')
+      | length > 0, 'surfaces': pqc_surfaces | default([]), 'findings': pqc_policy_findings | default([])})}) }}"

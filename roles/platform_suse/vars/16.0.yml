@@ -1,0 +1,7 @@
+---
+# SLES 16.0 / Leap 16.0 (GA Nov 4 2025) — digest §6
+pqc_suse_openssl_expected: "3.5.0"
+pqc_suse_openssh_expected: "10.0p2"
+pqc_suse_tls_pqc: true
+pqc_suse_gnutls_pqc: true # 3.8.10 + leancrypto
+pqc_suse_notes: "PQC on by default (TLS + SSH + GnuTLS)"

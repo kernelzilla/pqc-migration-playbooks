@@ -1,0 +1,6 @@
+---
+- name: Converge — platform_netbsd (delegated NetBSD host)
+  hosts: all
+  gather_facts: true
+  roles:
+    - role: platform_netbsd
