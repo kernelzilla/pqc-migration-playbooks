@@ -1,0 +1,44 @@
+---
+# ssh role — staged OpenSSH PQ KEX migration. Order: detect -> audit
+# -> server -> client -> verify -> register. Rollback via
+# `pqc_ssh_rollback: true` or the `Rollback sshd` handler.
+
+- name: Initialize ssh state
+  ansible.builtin.set_fact:
+    pqc_ssh_findings: []
+    pqc_ssh_capable: {}
+
+- name: Optional rollback path
+  ansible.builtin.include_tasks: rollback.yml
+  when: pqc_ssh_rollback | bool
+  tags: [ssh, rollback]
+
+- name: SSH conversion
+  when:
+    - pqc_enabled | bool
+    - pqc_ssh_enabled | bool
+    - not pqc_ssh_rollback | bool
+  block:
+    - name: Detect OpenSSH capability tier
+      ansible.builtin.include_tasks: detect.yml
+      tags: [ssh]
+
+    - name: Audit stale pinned algorithm lists
+      ansible.builtin.include_tasks: audit.yml
+      tags: [ssh]
+
+    - name: Configure sshd (server)
+      ansible.builtin.include_tasks: server.yml
+      tags: [ssh]
+
+    - name: Configure ssh client
+      ansible.builtin.include_tasks: client.yml
+      tags: [ssh]
+
+    - name: Verify negotiated KEX
+      ansible.builtin.include_tasks: verify.yml
+      tags: [ssh, verify]
+
+    - name: Register results
+      ansible.builtin.include_tasks: register.yml
+      tags: [ssh, verify]

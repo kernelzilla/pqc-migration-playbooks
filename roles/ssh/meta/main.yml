@@ -1,0 +1,31 @@
+---
+galaxy_info:
+  role_name: ssh
+  namespace: fluxcapacitor
+  author: flux-capacitor contributors
+  description: >-
+    Staged OpenSSH post-quantum KEX migration to mlkem768x25519-sha256
+    (sntrup761x25519-sha512 floor) — sshd_config.d drop-ins gated on
+    `sshd -t`, session-preservation checks, fresh-connection canary,
+    client ssh_config in parallel, rollback handler. Never strands the
+    operator.
+  company: Cognition
+  license: Apache-2.0
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions: [noble, questing, resolute]
+    - name: Debian
+      versions: [bookworm, trixie, forky]
+    - name: EL
+      versions: ["9", "10"]
+    - name: SLES
+      versions: ["15", "16"]
+    - name: opensuse
+      versions: ["all"]
+    - name: FreeBSD
+      versions: ["all"]
+    - name: NetBSD
+      versions: ["all"]
+  galaxy_tags: [security, pqc, postquantum, crypto, ssh]
+dependencies: []

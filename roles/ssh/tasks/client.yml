@@ -1,0 +1,42 @@
+---
+# Client side: ssh_config.d drop-in ordering mlkem/sntrup first where
+# supported. Never hard-fail because a client can't do PQ — warn.
+
+- name: Ensure client drop-in dir exists
+  ansible.builtin.file:
+    path: "{{ pqc_ssh_client_dropin | dirname }}"
+    state: directory
+    mode: "0755"
+  when:
+    - pqc_ssh_has_sntrup | default(false)
+    - not (pqc_dry_run | bool)
+
+- name: Ensure client ssh_config Include exists (stock BSD config ships none)
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/ssh_config
+    line: "Include {{ pqc_ssh_client_dropin | dirname }}/*.conf"
+    insertbefore: BOF
+    backup: true
+  when:
+    - pqc_ssh_has_sntrup | default(false)
+    - pqc_ssh_tier not in ['legacy', 'unknown']
+    - ansible_os_family in ['NetBSD', 'FreeBSD']
+    - not (pqc_dry_run | bool)
+
+- name: Render client KEX drop-in
+  ansible.builtin.template:
+    src: ssh-pqc-kex.conf.j2
+    dest: "{{ pqc_ssh_client_dropin }}"
+    mode: "0644"
+    backup: true
+  when:
+    - pqc_ssh_has_sntrup | default(false)
+    - pqc_ssh_tier not in ['legacy', 'unknown']
+    - not (pqc_dry_run | bool)
+
+- name: Verify client effective KEX via ssh -G
+  ansible.builtin.shell: "ssh -G localhost 2>/dev/null | grep -i '^kexalgorithms'"
+  register: pqc_ssh_client_effective
+  changed_when: false
+  check_mode: false
+  failed_when: false

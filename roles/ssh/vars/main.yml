@@ -1,0 +1,20 @@
+---
+# Shipped-OpenSSH matrix (digest 6) — expected capability per release.
+# Detection is feature-first; this table documents expectations and the
+# upgrade path for sntrup_only/legacy tracks.
+pqc_ssh_expected:
+  ubuntu-24.04: { openssh: "9.6p1", tier: sntrup_only }
+  ubuntu-25.10: { openssh: "10.0p1", tier: default_pq }
+  ubuntu-26.04: { openssh: "10.2p1", tier: default_pq }
+  debian-12: { openssh: "9.2p1", tier: sntrup_only, upgrade: "bookworm-backports openssh 1:10.0p1" }
+  debian-13: { openssh: "10.0p1", tier: default_pq }
+  debian-14: { openssh: "10.6p2", tier: default_pq }
+  rhel-9: { openssh: "8.7p1", tier: sntrup_only, upgrade: "9.8 RHBA-2026:18629 mlkem backport" }
+  rhel-10: { openssh: "9.9p1", tier: hybrid_present }
+  sles-15: { openssh: "9.6p1", tier: sntrup_only, upgrade: "SUSE-RU-2026:4110-1 (SP7)" }
+  sles-16: { openssh: "10.0p2", tier: default_pq }
+  freebsd-14.3: { openssh: "9.9p2", tier: hybrid_present }
+  freebsd-14.4: { openssh: "10.0p2", tier: default_pq }
+  freebsd-15: { openssh: "10.0p2", tier: default_pq }
+  netbsd-10: { openssh: "9.6", tier: sntrup_only, upgrade: "pkgsrc security/openssh 10.5p1" }
+  netbsd-11: { openssh: "10.3/10.6", tier: default_pq }

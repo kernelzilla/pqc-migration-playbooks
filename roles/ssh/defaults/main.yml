@@ -1,0 +1,64 @@
+---
+# Canonical cross-cutting variables (shared-context rule 11)
+pqc_enabled: true
+pqc_ssh_enabled: true
+pqc_strict: false
+pqc_dry_run: false
+pqc_experimental: false
+pqc_profile: hybrid
+pqc_pure_ack: false
+pqc_backup_dir: /var/backups/pqc
+pqc_ssh_batch_size: 1
+pqc_verify_results: {}
+
+# Preferred KEX order where a managed list is written.
+# curve25519-sha256 family is kept as the broadly-supported classical
+# fallback unless a pure/strict profile is selected.
+pqc_ssh_kex_mlkem_first:
+  - mlkem768x25519-sha256
+  - sntrup761x25519-sha512
+  - curve25519-sha256
+# All sntrup761 wire spellings listed; the proposed list is filtered
+# against ssh -Q kex support, so only names the host knows survive.
+pqc_ssh_kex_sntrup_first:
+  - sntrup761x25519-sha512
+  - sntrup761x25519-sha512@openssh.com
+  - sntrup4591761x25519-sha512@tinyssh.org
+  - curve25519-sha256
+
+# Emit a strict PQ-only KEX list (no classical fallback) — requires
+# pqc_pure_ack under shared-context rule 11.
+pqc_ssh_strict_list: false
+
+# Permit the role to drop the currently-negotiated KEX from the
+# allowed set (default: refuse — session preservation rule).
+pqc_ssh_allow_session_break: false
+
+# Optional package-channel upgrade (bookworm-backports / pkgsrc /
+# FreeBSD pkg) when the host is sntrup_only or below floor.
+pqc_ssh_allow_upgrade: false
+
+# Opt-in: additive composite host-key signature ssh-mldsa44-ed25519
+# (OpenSSH >=10.6). ecdsa-sha2-nistp384/RSA>=3072 fallbacks retained.
+pqc_ssh_composite_sigs: false
+
+# Opt-in: strip ssh-ed25519 / sk-ssh-ed25519@openssh.com from managed
+# HostKeyAlgorithms / PubkeyAcceptedAlgorithms lists (never the last
+# classical algorithm; authorized_keys / host key files untouched).
+pqc_ssh_strip_ed25519: false
+
+# Optional external corroboration via nmap ssh2-enum-algos on the
+# control node.
+pqc_ssh_nmap_verify: false
+
+# Managed drop-in paths (detected per platform; stock FreeBSD/NetBSD
+# sshd_config ships no Include — the role adds one at top when needed)
+pqc_ssh_sshd_dropin: /etc/ssh/sshd_config.d/00-pqc.conf
+pqc_ssh_client_dropin: /etc/ssh/ssh_config.d/00-pqc.conf
+
+# WarnWeakCrypto: on OpenSSH >=10.1 warn when a non-PQ KEX negotiates.
+# The role never emits `WarnWeakCrypto no`; this may set it explicitly.
+pqc_ssh_warn_weak_crypto: true
+
+# Rollback trigger (documented in README): restore timestamped backups
+pqc_ssh_rollback: false

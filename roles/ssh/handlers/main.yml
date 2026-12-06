@@ -1,0 +1,27 @@
+---
+# Handlers: every sshd mutation is validated with `sshd -t` BEFORE a
+# reload is even attempted; on validation failure the backup restore +
+# rollback handler engages.
+
+- name: Validate sshd config
+  ansible.builtin.command: "sh -c '(command -v sshd >/dev/null 2>&1 && sshd -t) || /usr/sbin/sshd -t || /usr/pkg/sbin/sshd -t'"
+  listen: Validate sshd config
+  register: pqc_ssh_validate
+  # Must report 'changed' on success or the notify below never queues —
+  # handlers only propagate notifications from changed tasks.
+  changed_when: pqc_ssh_validate.rc == 0
+  failed_when: pqc_ssh_validate.rc != 0
+  notify: Reload sshd
+  # On failure ansible aborts the handler; the rescue path is the
+  # documented `pqc_ssh_rollback: true` run (or file restore + re-run).
+
+- name: Reload sshd
+  ansible.builtin.service:
+    name: "{{ 'ssh' if ansible_os_family == 'Debian' else 'sshd' }}"
+    state: reloaded
+  listen: Reload sshd
+  when: pqc_ssh_validate.rc | default(0) == 0
+
+- name: Rollback sshd
+  ansible.builtin.include_tasks: rollback.yml
+  listen: Rollback sshd

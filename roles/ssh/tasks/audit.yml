@@ -1,0 +1,54 @@
+---
+# Audit: stale pinned KexAlgorithms/HostKeyAlgorithms/Ciphers/MACs
+# that silently kill PQC (digest 7.1). On OpenSSH >=10.0 the correct
+# action is usually REMOVAL of stale pins, not adding new ones.
+
+- name: Scan sshd config + drop-ins for algorithm pins
+  ansible.builtin.command: "sh -c 'grep -rnsE \"^\\s*(KexAlgorithms|HostKeyAlgorithms|PubkeyAcceptedAlgorithms|PubkeyAcceptedKeyTypes|Ciphers|MACs)\" /etc/ssh/sshd_config
+    /etc/ssh/sshd_config.d/ /usr/local/etc/ssh/sshd_config /usr/pkg/etc/ssh/sshd_config 2>/dev/null || true'"
+  register: pqc_ssh_pin_scan
+  changed_when: false
+  check_mode: false
+
+- name: Scan client config for algorithm pins
+  ansible.builtin.command: "sh -c 'grep -rnsE \"^\\s*(KexAlgorithms|HostKeyAlgorithms|PubkeyAcceptedAlgorithms)\" /etc/ssh/ssh_config /etc/ssh/ssh_config.d/ /usr/local/etc/ssh/ssh_config
+    2>/dev/null || true'"
+  register: pqc_ssh_client_pin_scan
+  changed_when: false
+  check_mode: false
+
+- name: Detect stock-config Include absence (FreeBSD/NetBSD base)
+  ansible.builtin.command: "sh -c 'grep -lsE \"^\\s*Include\\s+.*sshd_config\\.d\" /etc/ssh/sshd_config /usr/local/etc/ssh/sshd_config /usr/pkg/etc/ssh/sshd_config
+    2>/dev/null || true'"
+  register: pqc_ssh_include_check
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Record pin findings
+  ansible.builtin.set_fact:
+    pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh', 'type': 'stale_pin', 'detail': item, 'kills_pqc': (item | regex_search('KexAlgorithms') | bool and
+      not (item | regex_search('mlkem|sntrup')))}] }}"
+  loop: "{{ pqc_ssh_pin_scan.stdout_lines | default([]) }}"
+
+- name: Flag standalone Ed25519 host keys for rotation
+  ansible.builtin.find:
+    paths: "{{ item }}"
+    patterns: "ssh_host_ed25519_key"
+    file_type: file
+  loop:
+    - /etc/ssh
+    - /usr/local/etc/ssh
+    - /usr/pkg/etc/ssh
+  register: pqc_ssh_ed25519_keys
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  ignore_errors: true
+
+- name: Record Ed25519 rotation flags (never deleted)
+  ansible.builtin.set_fact:
+    pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh', 'type': 'deprecated_hostkey', 'detail': item, 'rationale': 'Standalone Ed25519 host key flagged for
+      rotation to ecdsa-sha2-nistp384; never deleted — rotation changes host identity and needs out-of-band trust update. Sole exception: composite ssh-mldsa44-ed25519.'}]
+      }}"
+  loop: "{{ pqc_ssh_ed25519_keys.results | selectattr('files', 'defined') | map(attribute='files') | flatten | map(attribute='path') | list }}"

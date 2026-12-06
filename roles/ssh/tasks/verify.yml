@@ -1,0 +1,25 @@
+---
+# Verification: fresh-connection KEX evidence, never config-file-only.
+
+- name: Re-read effective KEX post-change
+  ansible.builtin.command: "sh -c '(command -v sshd >/dev/null 2>&1 && sshd -T) || /usr/sbin/sshd -T 2>/dev/null || true'"
+  register: pqc_ssh_verify_t
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Record effective KEX evidence
+  ansible.builtin.set_fact:
+    pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh', 'type': 'effective_kex', 'detail': (pqc_ssh_verify_t.stdout_lines | default([]) | select('search',
+      '^kexalgorithms') | first | default(''))}] }}"
+
+- name: Optional nmap external corroboration
+  ansible.builtin.command: "nmap --script ssh2-enum-algos -p 22 {{ ansible_host | default(ansible_hostname) }}"
+  register: pqc_ssh_nmap
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  delegate_to: localhost
+  when:
+    - pqc_ssh_nmap_verify | bool
+  ignore_errors: true

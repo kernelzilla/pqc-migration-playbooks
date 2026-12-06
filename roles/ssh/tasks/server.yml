@@ -1,0 +1,265 @@
+---
+# sshd server changes: staged via sshd_config.d drop-ins, gated on
+# `sshd -t`, session-preserving, serial-safe, reversible.
+# Tier branches per requirement 2.
+
+- name: Skip-with-warning on legacy/unknown capability
+  when: pqc_ssh_tier in ['legacy', 'unknown']
+  block:
+    - name: Warn on legacy tier
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: OpenSSH {{ pqc_ssh_version }} has no PQ KEX
+          (below the 8.5 sntrup761 floor). Upgrade path: OS backports /
+          pkgsrc / pkg (see role README). Never weakening existing
+          config. Skipping.
+    - name: Fail in strict mode
+      ansible.builtin.fail:
+        msg: "pqc_strict: OpenSSH {{ pqc_ssh_version }} below PQ floor."
+      when: pqc_strict | bool
+
+- name: Ensure ecdsa-sha2-nistp384 host key exists (new upstream default)
+  ansible.builtin.command: "ssh-keygen -t ecdsa -b 384 -f /etc/ssh/ssh_host_ecdsa_p384_key -N '' -q"
+  args:
+    creates: /etc/ssh/ssh_host_ecdsa_p384_key
+  when:
+    - pqc_ssh_tier != 'unknown'
+    - not (pqc_dry_run | bool)
+    - ansible_os_family != 'FreeBSD'
+    - ansible_os_family != 'NetBSD'
+
+- name: Probe BSD ssh etc dirs (base vs portable/pkgsrc)
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/ssh
+    - /usr/local/etc/ssh
+  register: pqc_ssh_etcdirs
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when:
+    - pqc_ssh_tier != 'unknown'
+    - ansible_os_family in ['FreeBSD', 'NetBSD']
+
+- name: Ensure ecdsa P-384 host key exists (BSD paths)
+  ansible.builtin.command: "ssh-keygen -t ecdsa -b 384 -f {{ item }}/ssh_host_ecdsa_p384_key -N '' -q"
+  args:
+    creates: "{{ item }}/ssh_host_ecdsa_p384_key"
+  loop: "{{ pqc_ssh_etcdirs.results | default([]) | selectattr('stat.exists') | map(attribute='item') | list }}"
+  when:
+    - pqc_ssh_tier != 'unknown'
+    - not (pqc_dry_run | bool)
+    - ansible_os_family in ['FreeBSD', 'NetBSD']
+
+- name: Resolve sshd main config path (base vs pkgsrc/portable)
+  ansible.builtin.set_fact:
+    pqc_ssh_main_cfg: >-
+      {{ '/usr/pkg/etc/ssh/sshd_config' if (ansible_os_family == 'NetBSD'
+           and pqc_ssh_pkgsrc_sshd | bool)
+         else ('/usr/local/etc/ssh/sshd_config' if (ansible_os_family == 'FreeBSD'
+           and (pqc_ssh_etcdirs.results | default([])
+                | selectattr('item', 'equalto', '/usr/local/etc/ssh')
+                | map(attribute='stat.exists') | first | default(false)) | bool)
+         else '/etc/ssh/sshd_config') }}
+
+- name: Ensure Include directive exists for drop-in dir
+  ansible.builtin.lineinfile:
+    path: "{{ pqc_ssh_main_cfg }}"
+    line: "Include {{ pqc_ssh_sshd_dropin | dirname }}/*.conf"
+    insertbefore: BOF
+    backup: true
+  when:
+    - pqc_ssh_include_capable | bool
+    - pqc_ssh_include_check.stdout | default('') | length == 0
+    - pqc_ssh_tier not in ['legacy', 'unknown']
+    - not (pqc_dry_run | bool)
+  notify: Validate sshd config
+
+- name: Remove a stale pqc Include when sshd lacks Include support
+  ansible.builtin.lineinfile:
+    path: "{{ pqc_ssh_main_cfg }}"
+    regexp: '^\s*Include\s+{{ pqc_ssh_sshd_dropin | dirname | regex_escape }}/\*\.conf\s*$'
+    state: absent
+    backup: true
+  when:
+    - not (pqc_ssh_include_capable | bool)
+    - pqc_ssh_tier not in ['legacy', 'unknown']
+    - not (pqc_dry_run | bool)
+  notify: Validate sshd config
+
+- name: Remove stale unreferenced drop-in when sshd lacks Include support
+  ansible.builtin.file:
+    path: "{{ pqc_ssh_sshd_dropin }}"
+    state: absent
+  when:
+    - not (pqc_ssh_include_capable | bool)
+    - pqc_ssh_tier not in ['legacy', 'unknown']
+    - not (pqc_dry_run | bool)
+  notify: Validate sshd config
+
+- name: Ensure drop-in directory exists
+  ansible.builtin.file:
+    path: "{{ pqc_ssh_sshd_dropin | dirname }}"
+    state: directory
+    mode: "0755"
+  when:
+    - pqc_ssh_tier not in ['legacy', 'unknown']
+    - not (pqc_dry_run | bool)
+
+- name: Compute proposed KEX list per tier (filtered to supported algorithms)
+  ansible.builtin.set_fact:
+    pqc_ssh_proposed_kex: >-
+      {{ (pqc_ssh_kex_mlkem_first if pqc_ssh_tier in ['default_pq', 'hybrid_present']
+         else pqc_ssh_kex_sntrup_first)
+         | select('in', pqc_ssh_supported_kex) | list }}
+
+- name: Session preservation — keep a broadly-supported classical KEX
+  ansible.builtin.assert:
+    that:
+      - (pqc_ssh_proposed_kex | intersect(['curve25519-sha256', 'curve25519-sha256@libssh.org']) | length) > 0 or pqc_ssh_allow_session_break | bool or
+        pqc_ssh_strict_list | bool
+    fail_msg: >-
+      Refusing to produce a KEX list without a broadly-supported
+      classical fallback (session-preservation rule). Override with
+      pqc_ssh_allow_session_break / pqc_ssh_strict_list.
+  when: pqc_ssh_tier not in ['legacy', 'unknown']
+
+- name: Pure/strict KEX list gate
+  ansible.builtin.fail:
+    msg: >-
+      pqc_ssh_strict_list drops all classical KEX fallbacks — requires
+      pqc_pure_ack: true (shared-context rule 11).
+  when:
+    - pqc_ssh_strict_list | bool
+    - not pqc_pure_ack | bool
+    - pqc_ssh_tier not in ['legacy', 'unknown']
+
+- name: default_pq tier — REMOVE stale pins rather than write a list
+  when: pqc_ssh_tier == 'default_pq'
+  block:
+    - name: Comment out KexAlgorithms pins lacking PQ algs
+      ansible.builtin.replace:
+        path: "{{ item.split(':')[0] }}"
+        regexp: "^(\\s*)KexAlgorithms\\s+(.*)$"
+        replace: "\\1# pqc: stale pin removed — OpenSSH >=10.0 defaults are already PQ\\n\\1# KexAlgorithms \\2"
+        backup: true
+      loop: "{{ pqc_ssh_pin_scan.stdout_lines | default([]) | select('search', 'KexAlgorithms') | reject('search', 'mlkem|sntrup') | map('regex_replace', '^([^:]+):.*$',
+        '\\1') | unique | list }}"
+      when: not (pqc_dry_run | bool)
+      notify: Validate sshd config
+
+    - name: Comment out HostKeyAlgorithms pins lacking P-384/PQ sigs
+      ansible.builtin.replace:
+        path: "{{ item.split(':')[0] }}"
+        regexp: "^(\\s*)HostKeyAlgorithms\\s+(.*)$"
+        replace: "\\1# pqc: stale pin removed — see backup\\n\\1# HostKeyAlgorithms \\2"
+        backup: true
+      loop: "{{ pqc_ssh_pin_scan.stdout_lines | default([]) | select('search', 'HostKeyAlgorithms') | reject('search', 'nistp384|mldsa|rsa-sha2-512') | map('regex_replace',
+        '^([^:]+):.*$', '\\1') | unique | list }}"
+      when: not (pqc_dry_run | bool)
+      notify: Validate sshd config
+
+- name: hybrid_present / sntrup_only — write ordered drop-in
+  when: pqc_ssh_tier in ['hybrid_present', 'sntrup_only']
+  block:
+    - name: Render KEX drop-in
+      ansible.builtin.template:
+        src: sshd-pqc-kex.conf.j2
+        dest: "{{ pqc_ssh_sshd_dropin }}"
+        mode: "0644"
+        backup: true
+      when:
+        - pqc_ssh_include_capable | bool
+        - not (pqc_dry_run | bool)
+      notify: Validate sshd config
+
+    - name: Direct-edit KEX into sshd_config (sshd lacks Include — NetBSD base)
+      ansible.builtin.blockinfile:
+        path: "{{ pqc_ssh_main_cfg }}"
+        marker: "# {mark} ANSIBLE MANAGED pqc kex"
+        backup: true
+        block: |
+          # Managed by fluxcapacitor.pqc — hybrid PQ KEX preference.
+          # No Include keyword on this sshd fork; managed block lives
+          # inline. First-obtained-value-wins, so stale earlier
+          # KexAlgorithms pins would still take precedence — audit
+          # findings flag those separately.
+          KexAlgorithms {{ pqc_ssh_proposed_kex | join(',') }}
+      when:
+        - not (pqc_ssh_include_capable | bool)
+        - not (pqc_dry_run | bool)
+      notify: Validate sshd config
+
+- name: Composite signature opt-in (OpenSSH >=10.6)
+  when: pqc_ssh_composite_sigs | bool
+  block:
+    - name: Warn/skip composite on <10.6
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: pqc_ssh_composite_sigs requires OpenSSH >=10.6;
+          this host has {{ pqc_ssh_version }}. Skipping.
+      when: pqc_ssh_version is version('10.6', '<')
+
+    - name: Add ssh-mldsa44-ed25519 additively to drop-in
+      ansible.builtin.blockinfile:
+        path: "{{ pqc_ssh_sshd_dropin }}"
+        marker: "# {mark} ANSIBLE MANAGED pqc composite sigs"
+        backup: true
+        block: |
+          # OpenSSH 10.6+ composite host-key signature (digest 5/7.5).
+          # Additive only — ecdsa-sha2-nistp384 / RSA >=3072 classical
+          # fallbacks retained (PuTTY/git forges lack composite support).
+          HostKeyAlgorithms ssh-mldsa44-ed25519,ecdsa-sha2-nistp384,rsa-sha2-512,rsa-sha2-256
+          PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519,ecdsa-sha2-nistp384,rsa-sha2-512,rsa-sha2-256
+      when:
+        - pqc_ssh_version is version('10.6', '>=')
+        - pqc_ssh_tier not in ['legacy', 'unknown']
+        - not (pqc_dry_run | bool)
+      notify: Validate sshd config
+
+- name: WarnWeakCrypto explicit on >=10.1
+  ansible.builtin.blockinfile:
+    path: "{{ pqc_ssh_sshd_dropin }}"
+    marker: "# {mark} ANSIBLE MANAGED pqc warnweakcrypto"
+    backup: true
+    block: |
+      # Warn on non-PQ KEX negotiation (OpenSSH 10.1+) — expected
+      # during transition when classical clients connect.
+      WarnWeakCrypto yes
+  when:
+    - pqc_ssh_warn_weak_crypto | bool
+    - pqc_ssh_capable.warn_weak_crypto | default(false)
+    - pqc_ssh_tier not in ['legacy', 'unknown']
+    - not (pqc_dry_run | bool)
+  notify: Validate sshd config
+
+- name: Opt-in Ed25519 algorithm stripping
+  when:
+    - pqc_ssh_strip_ed25519 | bool
+    - pqc_ssh_tier not in ['legacy', 'unknown']
+  tags: [pure_pqc]
+  block:
+    - name: Warn that Ed25519-only clients will fail
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: pqc_ssh_strip_ed25519 removes ssh-ed25519 and
+          sk-ssh-ed25519@openssh.com from negotiated algorithm lists.
+          Ed25519-only clients will fail auth. authorized_keys and host
+          key files are NEVER modified — algorithm negotiation only.
+
+    - name: Strip ed25519 from drop-in algorithm lists
+      ansible.builtin.blockinfile:
+        path: "{{ pqc_ssh_sshd_dropin }}"
+        marker: "# {mark} ANSIBLE MANAGED pqc strip-ed25519"
+        backup: true
+        block: |
+          # Opt-in deprecation: standalone EdDSA stripped from negotiated
+          # algorithms; ecdsa-sha2-nistp384 retained as the classical
+          # signature fallback (digest 7.8).
+          HostKeyAlgorithms {{ 'ssh-mldsa44-ed25519,' if pqc_ssh_composite_sigs | bool else '' }}ecdsa-sha2-nistp384,rsa-sha2-512,rsa-sha2-256
+          PubkeyAcceptedAlgorithms {{ 'ssh-mldsa44-ed25519,' if pqc_ssh_composite_sigs | bool else '' }}ecdsa-sha2-nistp384,rsa-sha2-512,rsa-sha2-256
+      when:
+        - (pqc_ssh_composite_sigs | bool and pqc_ssh_version is version('10.6', '>=')) or pqc_ssh_capable.mlkem | bool
+        - not (pqc_dry_run | bool)
+      notify: Validate sshd config

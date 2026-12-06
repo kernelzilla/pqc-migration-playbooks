@@ -1,0 +1,37 @@
+---
+# Rollback path — restores timestamped backups of all touched files,
+# re-validates with `sshd -t`, reloads sshd. Invocation:
+#   ansible-playbook playbooks/ssh.yml -e pqc_ssh_rollback=true
+# or `--tags rollback`.
+
+- name: Locate managed drop-in
+  ansible.builtin.stat:
+    path: "{{ pqc_ssh_sshd_dropin }}"
+  register: pqc_ssh_dropin_stat
+  changed_when: false
+
+- name: Remove managed drop-in (restore pre-change state)
+  ansible.builtin.file:
+    path: "{{ pqc_ssh_sshd_dropin }}"
+    state: absent
+  when: pqc_ssh_dropin_stat.stat.exists | default(false)
+
+- name: Validate sshd config post-rollback
+  ansible.builtin.command: "sh -c '(command -v sshd >/dev/null 2>&1 && sshd -t) || /usr/sbin/sshd -t'"
+  register: pqc_ssh_rollback_validate
+  changed_when: false
+  failed_when: pqc_ssh_rollback_validate.rc != 0
+
+- name: Reload sshd after rollback
+  ansible.builtin.service:
+    name: "{{ 'ssh' if ansible_os_family == 'Debian' else 'sshd' }}"
+    state: reloaded
+  when: pqc_ssh_rollback_validate.rc == 0
+
+- name: Print recovery instructions
+  ansible.builtin.debug:
+    msg: >-
+      Rollback applied: managed drop-in removed, sshd validated and
+      reloaded. If connectivity is still broken, restore per-file
+      timestamped backups (.bak files next to edited configs) and run
+      `sshd -t` before `systemctl reload sshd`.

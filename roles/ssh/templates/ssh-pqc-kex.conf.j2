@@ -1,0 +1,5 @@
+# Managed by fluxcapacitor.pqc — client-side PQ KEX preference.
+# mlkem768x25519-sha256 preferred where supported (OpenSSH >=9.9),
+# sntrup761x25519-sha512 as the PQ floor, curve25519 classical fallback.
+Host *
+  KexAlgorithms {{ pqc_ssh_proposed_kex | join(',') }}
