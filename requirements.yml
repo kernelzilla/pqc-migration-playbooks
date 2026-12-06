@@ -1,0 +1,9 @@
+---
+# External collection dependencies for fluxcapacitor.pqc.
+# Install: ansible-galaxy collection install -r requirements.yml
+# (roles/platform_suse needs community.general for zypper_repository;
+# fluxcapacitor.pqc itself is built from ./collections and found via
+# collections_path in ansible.cfg — no install needed.)
+collections:
+  - name: community.general
+    version: ">=14.0.0"

@@ -1,0 +1,30 @@
+---
+extends: default
+ignore: |
+  .venv/
+  .git/
+  /tmp/
+rules:
+  line-length: disable
+  document-start: disable
+  braces:
+    min-spaces-inside: 0
+    max-spaces-inside: 1
+  brackets:
+    min-spaces-inside: 0
+    max-spaces-inside: 1
+  commas:
+    min-spaces-after: 1
+    max-spaces-after: 1
+  truthy:
+    allowed-values: ["true", "false", "True", "False", "yes", "no", "on", "off"]
+    check-keys: false
+  indentation:
+    spaces: consistent
+    indent-sequences: consistent
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: false
+  octal-values:
+    forbid-implicit-octal: true
+    forbid-explicit-octal: true
