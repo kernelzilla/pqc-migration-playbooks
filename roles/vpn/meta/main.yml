@@ -1,0 +1,30 @@
+---
+galaxy_info:
+  role_name: vpn
+  namespace: fluxcapacitor
+  author: flux-capacitor contributors
+  description: >-
+    IKEv2 post-quantum key exchange (RFC 9370/9242/8784) for strongSwan
+    >=6.0.0 and libreswan >=5.4+NSS>=3.118.1; WireGuard hardened with
+    Rosenpass rotating PresharedKeys; OpenVPN hybrid tls-groups;
+    NetBSD racoon containment flagging.
+  company: Cognition
+  license: Apache-2.0
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions: [noble, questing, resolute]
+    - name: Debian
+      versions: [bookworm, trixie, forky]
+    - name: EL
+      versions: ["9", "10"]
+    - name: SLES
+      versions: ["15", "16"]
+    - name: opensuse
+      versions: ["all"]
+    - name: FreeBSD
+      versions: ["all"]
+    - name: NetBSD
+      versions: ["all"]
+  galaxy_tags: [security, pqc, postquantum, crypto, vpn, ipsec, wireguard]
+dependencies: []

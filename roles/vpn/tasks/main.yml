@@ -1,0 +1,47 @@
+---
+# vpn role — IKEv2 RFC 9370 ML-KEM hybrids, WireGuard+Rosenpass,
+# OpenVPN tls-groups, racoon containment. Detect first; every conn
+# mutation backed up + validated + reversible.
+
+- name: Initialize vpn state
+  ansible.builtin.set_fact:
+    pqc_vpn_findings: []
+    pqc_vpn_capable: {}
+
+- name: VPN conversion
+  when:
+    - pqc_enabled | bool
+    - pqc_vpn_enabled | bool
+  block:
+    - name: Detect daemons and ML-KEM backends
+      ansible.builtin.include_tasks: detect.yml
+      tags: [vpn]
+
+    - name: strongSwan RFC 9370 proposals
+      ansible.builtin.include_tasks: strongswan.yml
+      tags: [vpn]
+      when: pqc_vpn_capable.strongswan | default(false)
+
+    - name: libreswan RFC 9370 / RFC 8784 PPK
+      ansible.builtin.include_tasks: libreswan.yml
+      tags: [vpn]
+      when: pqc_vpn_capable.libreswan | default(false)
+
+    - name: WireGuard + Rosenpass
+      ansible.builtin.include_tasks: wireguard.yml
+      tags: [vpn]
+      when: pqc_vpn_capable.wireguard | default(false)
+
+    - name: OpenVPN tls-groups
+      ansible.builtin.include_tasks: openvpn.yml
+      tags: [vpn]
+      when: pqc_vpn_capable.openvpn | default(false)
+
+    - name: NetBSD racoon containment
+      ansible.builtin.include_tasks: racoon.yml
+      tags: [vpn, contain]
+      when: ansible_distribution == 'NetBSD'
+
+    - name: Register results
+      ansible.builtin.include_tasks: register.yml
+      tags: [vpn, verify]

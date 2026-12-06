@@ -1,0 +1,51 @@
+---
+# Canonical cross-cutting variables
+pqc_enabled: true
+pqc_vpn_enabled: true
+pqc_strict: false
+pqc_dry_run: false
+pqc_experimental: false
+pqc_profile: hybrid
+pqc_pure_ack: false
+pqc_backup_dir: /var/backups/pqc
+pqc_verify_results: {}
+
+# strongSwan RFC 9370 proposal (hybrid default; ke1_ = first
+# IKE_INTERMEDIATE additional KE — ML-KEM cannot go in IKE_SA_INIT
+# because it cannot be fragmented before authentication)
+pqc_vpn_strongswan_proposal: "aes256gcm16-prfsha384-x25519-ke1_mlkem768"
+# cnsa2/pure variant: CNSA 1.0 KE (P-384) fortified by ML-KEM-1024;
+# ~1.5KB payloads — MTU/path warning applies (RFC 7383 fragmentation)
+pqc_vpn_strongswan_proposal_pure: "aes256gcm16-prfsha384-ecp384-ke1_mlkem1024"
+
+# libreswan hybrid (intermediate=yes required when mixing classical +
+# hybrid proposal sets in one ike= list)
+pqc_vpn_libreswan_ike: "aes_gcm256-sha2_512;dh19;addke1=ml_kem_768"
+pqc_vpn_libreswan_kem_pure: "ml_kem_768"
+
+# RFC 8784 PPK interim fallback for libreswan 3.28-5.3 (not a
+# standardized PQ key exchange — documented stopgap)
+pqc_vpn_ppk_fallback: true
+
+# WireGuard + Rosenpass
+pqc_vpn_rosenpass: false
+pqc_vpn_wireguard_iface: wg0
+pqc_vpn_rosenpass_port: 9999
+pqc_vpn_wireguard_port: 51820
+pqc_vpn_manage_firewall: true
+
+# Non-disruptive validation: bring up a parallel test tunnel / stage
+# config before production cutover
+pqc_vpn_validate_parallel: true
+
+# NetBSD/racoon handling — never configured; containment flag only
+pqc_vpn_build_from_source: false
+pqc_vpn_strongswan_version: "6.1.0"
+
+# OpenVPN tls-groups (only when linked OpenSSL >=3.5, checked via
+# ldd on the binary — not `openssl version`)
+pqc_vpn_openvpn_tls_groups: "X25519MLKEM768:X25519"
+pqc_vpn_openvpn_config_paths:
+  - /etc/openvpn/server.conf
+  - /etc/openvpn/server
+  - /usr/local/etc/openvpn

@@ -1,0 +1,15 @@
+[Unit]
+Description=Rosenpass PQ handshake feeding WireGuard PresharedKey
+# Requires TWO UDP ports: rosenpass ({{ pqc_vpn_rosenpass_port }})
+# and wireguard ({{ pqc_vpn_wireguard_port }}).
+After=network.target wg-quick@{{ pqc_vpn_wireguard_iface }}.service
+Requires=wg-quick@{{ pqc_vpn_wireguard_iface }}.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/rp exchange-server /etc/rosenpass/{{ pqc_vpn_wireguard_iface }}.toml
+Restart=on-failure
+# Rotates the peer PresharedKey into wg every couple of minutes.
+
+[Install]
+WantedBy=multi-user.target

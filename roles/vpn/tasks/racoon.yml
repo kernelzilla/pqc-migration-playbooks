@@ -1,0 +1,38 @@
+---
+# NetBSD base racoon: abandoned IKEv1 daemon (upstream dead since 2014,
+# known issues). NEVER configured — detection + containment flag only.
+
+- name: Detect racoon presence/enabled state
+  ansible.builtin.command: "sh -c '{ [ -x /usr/sbin/racoon ] && echo racoon-binary; grep -l \"^racoon=YES\" /etc/rc.conf 2>/dev/null; pkg_info 2>/dev/null | grep
+    ipsec-tools; } || true'"
+  register: pqc_vpn_racoon_detect
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Emit critical containment warning
+  ansible.builtin.debug:
+    msg: >-
+      CRITICAL: racoon (abandoned IKEv1, upstream dead since 2014)
+      detected on this NetBSD host — it cannot be made PQ-safe.
+      Contain + replace with strongSwan >=6.0.2 (source build) or
+      disable. This role never configures racoon.
+  when: pqc_vpn_racoon_detect.stdout | default('') | length > 0
+
+- name: Set containment flag consumed by roles/contain
+  ansible.builtin.set_fact:
+    pqc_vpn_racoon_contained: "{{ pqc_vpn_racoon_detect.stdout | default('') | length > 0 }}"
+    pqc_vpn_findings: "{{ pqc_vpn_findings + [{'daemon': 'racoon', 'type': 'containment', 'classification': 'contained', 'reason': 'abandoned IKEv1 daemon, upstream
+      dead since 2014 — cannot be made PQ-safe', 'recommended_action': 'disable racoon=YES; replace with strongSwan >=6.0.2 source build'}] }}"
+  when: pqc_vpn_racoon_detect.stdout | default('') | length > 0
+
+- name: Source-build path for strongSwan/libreswan on NetBSD
+  ansible.builtin.debug:
+    msg: >-
+      pqc_vpn_build_from_source requested: build strongSwan
+      {{ pqc_vpn_strongswan_version }} (>=6.0.2 for the OpenSSL 3.5
+      backend) or libreswan >=5.4 from source; pkgsrc-wip strongSwan
+      5.7.1 is too old for RFC 9370. See docs/vpn-pqc.md.
+  when:
+    - pqc_vpn_build_from_source | bool
+    - ansible_distribution == 'NetBSD'

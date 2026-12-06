@@ -1,0 +1,115 @@
+---
+# strongSwan swanctl RFC 9370 conn. Default proposal is exactly
+# aes256gcm16-prfsha384-x25519-ke1_mlkem768 — classical KE in
+# IKE_SA_INIT plus ML-KEM-768 in the first IKE_INTERMEDIATE round.
+# ke2_ = second additional KE round; ke1_none marks a round optional.
+
+- name: Pure/cnsa2 proposal acknowledgment gate
+  ansible.builtin.fail:
+    msg: >-
+      A pure/cnsa2 IKE proposal ({{ pqc_vpn_strongswan_proposal_pure }})
+      drops classical fallback for clients without RFC 9370 support —
+      requires pqc_pure_ack: true.
+  when:
+    - pqc_profile in ['pure', 'cnsa2']
+    - not pqc_pure_ack | bool
+    - pqc_strict | bool
+
+- name: Warn and stay hybrid when pure not acknowledged
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: pure/cnsa2 profile requested without pqc_pure_ack —
+      rendering HYBRID proposal only.
+  when:
+    - pqc_profile in ['pure', 'cnsa2']
+    - not pqc_pure_ack | bool
+    - not pqc_strict | bool
+
+- name: Resolve effective swanctl proposal
+  ansible.builtin.set_fact:
+    pqc_vpn_swan_proposal: >-
+      {{ pqc_vpn_strongswan_proposal_pure
+         if (pqc_profile in ['pure', 'cnsa2'] and pqc_pure_ack | bool)
+         else pqc_vpn_strongswan_proposal }}
+  tags: [pure_pqc, cnsa2]
+
+- name: Stat swanctl.conf candidates
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/swanctl/swanctl.conf
+    - /usr/local/etc/swanctl/swanctl.conf
+    - /etc/strongswan/swanctl/swanctl.conf
+  register: pqc_vpn_swan_stats
+  changed_when: false
+  check_mode: false
+
+- name: Resolve swanctl.conf path
+  ansible.builtin.set_fact:
+    pqc_vpn_swanctl_conf: >-
+      {{ (pqc_vpn_swan_stats.results | selectattr('stat.exists')
+          | map(attribute='stat.path') | first)
+         | default('/etc/swanctl/swanctl.conf') }}
+
+- name: Render swanctl PQC conn (staging drop-in dir preferred)
+  ansible.builtin.template:
+    src: swanctl-pqc.conf.j2
+    dest: "{{ pqc_vpn_swanctl_conf | dirname }}/conf.d/pqc.conf"
+    mode: "0640"
+    backup: true
+  when:
+    - not (pqc_dry_run | bool)
+  ignore_errors: true
+  notify: Reload strongswan
+
+- name: Render swanctl conn block in-place when no conf.d dir
+  ansible.builtin.blockinfile:
+    path: "{{ pqc_vpn_swanctl_conf }}"
+    marker: "  # {mark} ANSIBLE MANAGED pqc conn"
+    insertafter: "^connections"
+    backup: true
+    block: |
+      pqc {
+        # RFC 9370 multi-KE: classical KE in IKE_SA_INIT, ML-KEM in
+        # IKE_INTERMEDIATE (ke1_). ke2_ = 2nd round; ke1_none optional.
+        # MTU warning for ke1_mlkem1024 (~1.5KB payloads, RFC 7383 frag).
+        proposals = {{ pqc_vpn_swan_proposal }}
+        version = 2
+        local_addrs = %any
+        remote_addrs = %any
+        local { auth = pubkey }
+        remote { auth = pubkey }
+        children {
+          pqc { esp_proposals = aes256gcm16-modpnone; start_action = start }
+        }
+      }
+  when:
+    - not (pqc_dry_run | bool)
+    - not ('conf.d' in pqc_vpn_swanctl_conf)
+  notify: Reload strongswan
+
+- name: Parallel validation — stage against test conn when requested
+  ansible.builtin.shell: "swanctl --load-all 2>&1 | tail -5"
+  register: pqc_vpn_swan_load
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when:
+    - pqc_vpn_validate_parallel | bool
+    - not (pqc_dry_run | bool)
+
+- name: Verify negotiated KEs on the test conn
+  ansible.builtin.shell: "swanctl --list-sas 2>/dev/null | grep -E 'KE1_ML_KEM|ML_KEM' || true"
+  register: pqc_vpn_swan_verify
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when:
+    - pqc_vpn_validate_parallel | bool
+    - not (pqc_dry_run | bool)
+
+- name: Record swanctl negotiation evidence
+  ansible.builtin.set_fact:
+    pqc_vpn_findings: "{{ pqc_vpn_findings + [{'daemon': 'strongswan', 'type': 'negotiated_ke', 'proposal': pqc_vpn_swan_proposal, 'evidence': pqc_vpn_swan_verify.stdout
+      | default('')}] }}"
+  when: pqc_vpn_validate_parallel | bool

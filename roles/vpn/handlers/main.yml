@@ -1,0 +1,31 @@
+---
+# Per-daemon reload handlers; none restarts unconditionally on
+# unrelated changes.
+
+- name: Reload strongswan
+  ansible.builtin.command: "swanctl --load-all"
+  listen: Reload strongswan
+  changed_when: true
+  failed_when: false
+
+- name: Reload libreswan
+  ansible.builtin.service:
+    name: ipsec
+    state: restarted
+  listen: Reload libreswan
+
+- name: Reload openvpn
+  ansible.builtin.service:
+    name: "{{ 'openvpn-server@server' if ansible_service_mgr == 'systemd' else 'openvpn' }}"
+    state: restarted
+  listen: Reload openvpn
+  failed_when: false
+
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+  listen: Reload systemd
+
+- name: Rollback vpn
+  ansible.builtin.include_tasks: rollback.yml
+  listen: Rollback vpn

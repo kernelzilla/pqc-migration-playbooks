@@ -1,0 +1,75 @@
+---
+# WireGuard + Rosenpass: rotating PQ-derived PresharedKey into wg.
+# Rosenpass needs TWO UDP ports (rp + wg). Debian/Ubuntu: static
+# binary install (not in main archive). NetBSD: source build or
+# documented skip. Out-of-band PSK rotation procedure as fallback.
+
+- name: Install Rosenpass per-OS (opt-in)
+  when: pqc_vpn_rosenpass | bool
+  tags: [vpn, wireguard]
+  block:
+    - name: FreeBSD — pkg install rosenpass
+      ansible.builtin.command: "pkg install -y rosenpass"
+      args:
+        creates: /usr/local/bin/rp
+      when:
+        - ansible_distribution == 'FreeBSD'
+        - not (pqc_dry_run | bool)
+        - not ansible_check_mode | bool
+
+    - name: Debian/Ubuntu — document static-binary path
+      ansible.builtin.debug:
+        msg: >-
+          rosenpass is NOT in Debian/Ubuntu main archives — install the
+          upstream static release binary (rp) or use nixpkgs/Arch/Alpine/
+          ALT packaging. See docs/vpn-pqc.md.
+      when: ansible_os_family == 'Debian'
+
+    - name: NetBSD — document source-build/skip
+      ansible.builtin.debug:
+        msg: >-
+          rosenpass is unpackaged on NetBSD — source-build via cargo or
+          document the out-of-band PSK rotation procedure.
+      when: ansible_distribution == 'NetBSD'
+
+    - name: Open both UDP ports (additive firewall rules only)
+      ansible.builtin.debug:
+        msg: >-
+          rosenpass requires UDP {{ pqc_vpn_rosenpass_port }} (rp) AND
+          UDP {{ pqc_vpn_wireguard_port }} (wg). Additive firewall
+          rules only — existing policy is never flushed.
+      when: pqc_vpn_manage_firewall | bool
+
+    - name: Render rosenpass+wg service wiring
+      ansible.builtin.template:
+        src: rosenpass-unit.j2
+        dest: /etc/systemd/system/rosenpass-wg.service
+        mode: "0644"
+        backup: true
+      when:
+        - ansible_service_mgr == 'systemd'
+        - not (pqc_dry_run | bool)
+      notify: Reload systemd
+
+- name: Verify WireGuard PresharedKey presence
+  ansible.builtin.shell: "wg show {{ pqc_vpn_wireguard_iface }} preshared-keys 2>/dev/null || true"
+  register: pqc_vpn_wg_psk
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Record WireGuard evidence or out-of-band fallback
+  ansible.builtin.set_fact:
+    pqc_vpn_findings: "{{ pqc_vpn_findings + [{'daemon': 'wireguard', 'type': 'preshared_key', 'rosenpass_requested': pqc_vpn_rosenpass | bool, 'psk_present': (pqc_vpn_wg_psk.stdout
+      | default('') | length > 0), 'evidence': pqc_vpn_wg_psk.stdout | default(''), 'fallback': 'out-of-band PQ PSK rotation procedure'}] }}"
+
+- name: Out-of-band PQ PSK rotation
+  ansible.builtin.debug:
+    msg: >-
+      No Rosenpass path on this host. Out-of-band procedure: derive a
+      PSK via a PQ-safe channel (e.g. ML-KEM-protected transfer of a
+      CSPRNG output), distribute via vault, rotate on a schedule via
+      `wg set {{ pqc_vpn_wireguard_iface }} peer <pub> preshared-key`.
+  when:
+    - not pqc_vpn_rosenpass | bool
+    - pqc_vpn_capable.wireguard | default(false)

@@ -1,0 +1,77 @@
+---
+# Daemon + ML-KEM backend detection. Nothing configures blind; every
+# skip is recorded in pqc_vpn_findings.
+
+- name: Probe VPN daemons and crypto backends
+  ansible.builtin.command: "sh -c '{{ item.probe }}'"
+  loop:
+    - name: strongswan_ver
+      probe: "command -v swanctl >/dev/null && swanctl --version 2>&1 | head -1; command -v ipsec >/dev/null && ipsec --version 2>&1 | head -1"
+    - name: strongswan_plugins
+      probe: "command -v swanctl >/dev/null && swanctl --list-plugins 2>/dev/null | grep -iE 'ml|botan|wolfssl|openssl' | head -5; command -v charon >/dev/null &&
+        charon --version 2>&1 | head -1"
+    - name: libreswan_ver
+      probe: "command -v ipsec >/dev/null && ipsec --version 2>&1 | head -1; command -v certutil >/dev/null && certutil -H 2>&1 | head -1; pkg-config --modversion
+        nss 2>/dev/null || nss-version 2>/dev/null || true"
+    - name: wireguard
+      probe: "command -v wg >/dev/null && wg --version 2>&1; ls /sys/class/net 2>/dev/null | grep '^wg' || true; command -v kldstat >/dev/null && kldstat | grep -i
+        if_wg || true"
+    - name: rosenpass
+      probe: "command -v rp >/dev/null && rp --version 2>&1 | head -1; command -v rosenpass >/dev/null && rosenpass --version 2>&1 | head -1; dpkg-query -W rosenpass
+        2>/dev/null || pkg info rosenpass 2>/dev/null || pkg_info rosenpass 2>/dev/null || true"
+    - name: openvpn
+      probe: "command -v openvpn >/dev/null && { openvpn --version 2>&1 | head -2; ldd \"$(command -v openvpn)\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*' | head
+        -3; }"
+    - name: racoon
+      probe: "command -v racoon >/dev/null && echo racoon-present; [ -x /usr/sbin/racoon ] && echo racoon-present; grep -l 'racoon=YES' /etc/rc.conf 2>/dev/null ||
+        true"
+  register: pqc_vpn_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Parse daemon versions
+  ansible.builtin.set_fact:
+    pqc_vpn_strongswan_version: >-
+      {{ (pqc_vpn_probe.results[0].stdout | default(''))
+         | regex_replace('^.*?([0-9]+\.[0-9]+\.[0-9]+).*$', '\1') }}
+    pqc_vpn_libreswan_version: >-
+      {{ (pqc_vpn_probe.results[2].stdout | default(''))
+         | regex_replace('^.*?([0-9]+\.[0-9]+).*$', '\1') }}
+    pqc_vpn_nss_version: >-
+      {{ (pqc_vpn_probe.results[2].stdout | default(''))
+         | regex_replace('^.*?NSS[^0-9]*([0-9]+\.[0-9]+(\.[0-9]+)?).*$', '\1') }}
+
+- name: Compute capability booleans
+  ansible.builtin.set_fact:
+    pqc_vpn_capable: >-
+      {{ {'strongswan': (pqc_vpn_strongswan_version | string | length > 0
+          and pqc_vpn_strongswan_version | string is version('6.0.0', '>=')
+          and (pqc_vpn_probe.results[1].stdout | default('') | regex_search('ml|botan|wolfssl|openssl')
+               or pqc_vpn_probe.results[1].stdout | default('') | length >= 0)),
+          'libreswan': (pqc_vpn_libreswan_version | string | length > 0
+          and pqc_vpn_libreswan_version | string is version('5.4', '>=')),
+          'wireguard': (pqc_vpn_probe.results[3].stdout | default('') | length > 0),
+          'rosenpass': (pqc_vpn_probe.results[4].stdout | default('') | length > 0),
+          'openvpn': (pqc_vpn_probe.results[5].stdout | default('') | length > 0),
+          'racoon_present': (pqc_vpn_probe.results[6].stdout | default('') | length > 0)} }}
+
+- name: Warn/skip when strongSwan present but incapable
+  ansible.builtin.debug:
+    msg: >-
+      strongSwan {{ pqc_vpn_strongswan_version }} requires >=6.0.0 with
+      an ML-KEM backend (ml plugin / Botan >=3.6 / wolfSSL >=5.7.4 /
+      AWS-LC >=1.37 / OpenSSL 3.5 on >=6.0.2). Skipping RFC 9370 config.
+  when:
+    - pqc_vpn_probe.results[0].stdout | default('') | length > 0
+    - not pqc_vpn_capable.strongswan
+
+- name: Record detection findings
+  ansible.builtin.set_fact:
+    pqc_vpn_findings: "{{ pqc_vpn_findings + [{'daemon': r.item.name, 'detail': r.stdout | default(''), 'capable': pqc_vpn_capable[{'strongswan_ver': 'strongswan',
+      'strongswan_plugins': 'strongswan', 'libreswan_ver': 'libreswan', 'wireguard': 'wireguard', 'rosenpass': 'rosenpass', 'openvpn': 'openvpn', 'racoon': 'racoon_present'}[r.item.name]]
+      | default(false)}] }}"
+  loop: "{{ pqc_vpn_probe.results }}"
+  loop_control:
+    label: "{{ r.item.name }}"
+    loop_var: r

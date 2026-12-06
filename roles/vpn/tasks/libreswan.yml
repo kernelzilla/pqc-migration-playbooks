@@ -1,0 +1,77 @@
+---
+# libreswan >=5.4 + NSS >=3.118.1: RFC 9370 `addke1=ml_kem_768` hybrid
+# (intermediate=yes when mixing) or `kem=` pure. RFC 8784 PPK interim
+# on 3.28-5.3 gated by pqc_vpn_ppk_fallback.
+
+- name: Check NSS floor for libreswan
+  ansible.builtin.command: "sh -c 'pkg-config --modversion nss 2>/dev/null || certutil -H 2>&1 | grep -oE [0-9]+\\.[0-9]+ | head -1 || rpm -q nss --queryformat %{VERSION}
+    2>/dev/null || true'"
+  register: pqc_vpn_nss_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Compute libreswan track
+  ansible.builtin.set_fact:
+    pqc_vpn_libreswan_track: >-
+      {{ 'rfc9370' if (pqc_vpn_libreswan_version is version('5.4', '>=')
+          and (pqc_vpn_nss_probe.stdout | default('0') | regex_replace('[^0-9.]', '') | float)
+            is version('3.118.1', '>='))
+         else ('ppk_interim' if pqc_vpn_libreswan_version is version('3.28', '>=')
+         else 'unsupported') }}
+
+- name: Warn on unsupported libreswan
+  ansible.builtin.debug:
+    msg: >-
+      libreswan {{ pqc_vpn_libreswan_version }} + NSS
+      {{ pqc_vpn_nss_probe.stdout | default('?') }} — IKEv2 ML-KEM needs
+      >=5.4 + NSS >=3.118.1 (RFC 9370); RFC 8784 PPK since 3.28 is the
+      interim stopgap.
+  when: pqc_vpn_libreswan_track == 'unsupported'
+
+- name: Pure/cnsa2 gate for libreswan
+  ansible.builtin.fail:
+    msg: >-
+      libreswan pure kem= variant requires pqc_pure_ack: true.
+  when:
+    - pqc_profile in ['pure', 'cnsa2']
+    - not pqc_pure_ack | bool
+    - pqc_strict | bool
+    - pqc_vpn_libreswan_track == 'rfc9370'
+
+- name: Locate ipsec.d / conn dir
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0750"
+  loop:
+    - /etc/ipsec.d
+  when: not (pqc_dry_run | bool)
+  ignore_errors: true
+
+- name: Render libreswan conn (hybrid default)
+  ansible.builtin.template:
+    src: libreswan-pqc.conf.j2
+    dest: /etc/ipsec.d/pqc.conf
+    mode: "0640"
+    backup: true
+  when:
+    - pqc_vpn_libreswan_track in ['rfc9370', 'ppk_interim']
+    - not (pqc_dry_run | bool)
+  notify: Reload libreswan
+
+- name: Verify negotiated additional KEs
+  ansible.builtin.command: "sh -c 'ipsec whack --status 2>/dev/null || ipsec status 2>/dev/null | head -30'"
+  register: pqc_vpn_lw_verify
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when:
+    - pqc_vpn_validate_parallel | bool
+    - not (pqc_dry_run | bool)
+
+- name: Record libreswan evidence
+  ansible.builtin.set_fact:
+    pqc_vpn_findings: "{{ pqc_vpn_findings + [{'daemon': 'libreswan', 'type': 'negotiated_ke', 'track': pqc_vpn_libreswan_track, 'ike': pqc_vpn_libreswan_ike, 'evidence':
+      pqc_vpn_lw_verify.stdout | default('')}] }}"
+  when: pqc_vpn_validate_parallel | bool

@@ -1,0 +1,17 @@
+---
+- name: Verify — vpn role results
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert pqc_verify_results.vpn registered
+      ansible.builtin.assert:
+        that:
+          - "'vpn' in (pqc_verify_results | default({}))"
+        fail_msg: "pqc_verify_results.vpn not registered"
+
+    - name: Assert detection findings exist
+      ansible.builtin.assert:
+        that:
+          - pqc_vpn_findings is defined
+          - pqc_vpn_capable is defined
+        fail_msg: "vpn detection facts missing"

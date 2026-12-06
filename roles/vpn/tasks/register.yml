@@ -1,0 +1,7 @@
+---
+# Register pqc_verify_results.vpn + domain facts (rule 12).
+
+- name: Register VPN verification results
+  ansible.builtin.set_fact:
+    pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'vpn': {'capability': pqc_vpn_capable | default({}), 'findings': pqc_vpn_findings | default([]),
+      'racoon_contained': pqc_vpn_racoon_contained | default(false)}}) }}"

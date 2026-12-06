@@ -1,0 +1,16 @@
+# Managed by fluxcapacitor.pqc — libreswan RFC 9370 conn.
+# `intermediate=yes` is implicit when only addkeN= slots are used but
+# REQUIRED when classical and hybrid proposal sets are mixed in one
+# ike= list.
+conn pqc
+  ike={{ pqc_vpn_libreswan_ike }}
+  intermediate=yes
+{% if pqc_profile in ['pure', 'cnsa2'] and pqc_pure_ack | bool %}
+  kem={{ pqc_vpn_libreswan_kem_pure }}
+{% endif %}
+{% if pqc_vpn_libreswan_track == 'ppk_interim' %}
+  # RFC 8784 PPK — interim fallback (libreswan >=3.28 <5.4). NOT a
+  # standardized PQ key exchange; documented stopgap.
+  ppk=insist
+{% endif %}
+  auto=add

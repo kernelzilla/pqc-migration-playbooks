@@ -1,0 +1,31 @@
+---
+# Phase 4 — VPN/IPsec post-quantum key exchange.
+
+- name: VPN PQC conversion
+  hosts: "{{ pqc_vpn_hosts | default('all') }}"
+  gather_facts: true
+  serial: "{{ pqc_batch_size | default('30%') }}"
+  max_fail_percentage: "{{ pqc_max_fail_percentage | default(0) }}"
+  tags: [vpn]
+  roles:
+    - role: vpn
+      tags: [vpn, verify, contain, pure_pqc, cnsa2]
+      when:
+        - pqc_enabled | default(true) | bool
+        - pqc_vpn_enabled | default(true) | bool
+
+  post_tasks:
+    - name: Surface verification results (never fails unless strict)
+      ansible.builtin.command: "{{ role_path | default('roles') }}/../scripts/verify-vpn.sh"
+      register: pqc_vpn_script_verify
+      changed_when: false
+      failed_when: false
+      tags: [vpn, verify]
+
+    - name: Fail on strict verification
+      ansible.builtin.fail:
+        msg: "pqc_strict: verify-vpn.sh reported failures."
+      when:
+        - pqc_vpn_script_verify.rc | default(0) not in [0, 2]
+        - pqc_strict | default(false) | bool
+      tags: [vpn, verify]

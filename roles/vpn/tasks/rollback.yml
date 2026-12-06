@@ -1,0 +1,28 @@
+---
+# Rollback — restore backed-up conn configs and reload daemons.
+# Invoke with pqc_vpn_rollback: true.
+
+- name: Remove managed swanctl drop-in
+  ansible.builtin.file:
+    path: "{{ pqc_vpn_swanctl_conf | default('/etc/swanctl/swanctl.conf') | dirname }}/conf.d/pqc.conf"
+    state: absent
+  notify: Reload strongswan
+
+- name: Remove managed libreswan conn
+  ansible.builtin.file:
+    path: /etc/ipsec.d/pqc.conf
+    state: absent
+  notify: Reload libreswan
+
+- name: Remove rosenpass unit
+  ansible.builtin.file:
+    path: /etc/systemd/system/rosenpass-wg.service
+    state: absent
+  notify: Reload systemd
+
+- name: Report rollback
+  ansible.builtin.debug:
+    msg: >-
+      VPN rollback applied: managed conn drop-ins removed; daemons
+      notified to reload. Restore timestamped .bak files for any
+      in-place edits; classical proposals are unchanged from backup.

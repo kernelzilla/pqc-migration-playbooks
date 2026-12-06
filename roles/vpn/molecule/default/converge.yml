@@ -1,0 +1,6 @@
+---
+- name: Converge — vpn role (detection + skip paths)
+  hosts: all
+  gather_facts: true
+  roles:
+    - role: vpn
