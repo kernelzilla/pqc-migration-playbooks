@@ -1,0 +1,38 @@
+---
+# Phase 5 — PKI/certificate PQC: private CA, reissuance, trust anchors,
+# code signing. PRIVATE/TEST PKI ONLY.
+
+- name: PKI PQC conversion
+  hosts: "{{ pqc_pki_hosts | default('pki_servers') }}"
+  gather_facts: true
+  tags: [pki]
+  roles:
+    - role: pki
+      tags: [pki, verify, pure_pqc, cnsa2]
+      when:
+        - pqc_enabled | default(true) | bool
+        - pqc_pki_enabled | default(true) | bool
+
+  post_tasks:
+    - name: Verify an issued cert via pqc-ca.sh (warn unless strict)
+      ansible.builtin.command: >-
+        {{ role_path | default('roles') }}/../scripts/pqc-ca.sh verify
+        -d {{ pqc_pki_ca_key_dir | default('/root/pqc-ca') }}
+        -f {{ pqc_pki_ca_key_dir | default('/root/pqc-ca') }}/ca.pem
+      register: pqc_pki_script_verify
+      changed_when: false
+      failed_when: false
+      tags: [pki, verify]
+
+    - name: Report verify output
+      ansible.builtin.debug:
+        msg: "{{ pqc_pki_script_verify.stdout_lines | default([]) }}"
+      tags: [pki, verify]
+
+    - name: Fail on strict verification
+      ansible.builtin.fail:
+        msg: "pqc_strict: pqc-ca.sh verify reported a failure."
+      when:
+        - pqc_pki_script_verify.rc | default(0) not in [0, 2]
+        - pqc_strict | default(false) | bool
+      tags: [pki, verify]

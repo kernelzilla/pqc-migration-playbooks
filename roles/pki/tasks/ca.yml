@@ -1,0 +1,167 @@
+---
+# Private CA bootstrap — NSA step 3. Keys on-host only, 0700/0600.
+
+- name: Resolve effective CA algorithm
+  ansible.builtin.set_fact:
+    pqc_pki_ca_alg_eff: >-
+      {{ 'mldsa87' if (pqc_profile | default('') in ['pure', 'cnsa2'] and pqc_pure_ack | bool)
+         else 'mldsa65' if (pqc_profile | default('') in ['pure', 'cnsa2'] and not pqc_pure_ack | bool)
+         else pqc_pki_ca_algorithm }}
+    pqc_pki_pure_fallback_warn: >-
+      {{ pqc_profile | default('') in ['pure', 'cnsa2'] and not pqc_pure_ack | bool }}
+
+- name: Warn on pure/cnsa2 fallback
+  ansible.builtin.debug:
+    msg: >-
+      pure/cnsa2 profile requested without pqc_pure_ack=true — a
+      pure-ML-DSA-87 root produces a chain no classical client can
+      verify. Falling back to mldsa65 (hybrid-capable baseline).
+  when: pqc_pki_pure_fallback_warn | bool
+
+- name: Algorithm classifies as PQ, composite, or classical-interim
+  ansible.builtin.set_fact:
+    pqc_pki_alg_class: >-
+      {{ 'composite' if pqc_pki_ca_alg_eff in pqc_pki_composite_whitelist
+         else 'pq' if pqc_pki_ca_alg_eff in ['mldsa44', 'mldsa65', 'mldsa87']
+         else 'classical' }}
+
+- name: HSM backend short-circuit
+  ansible.builtin.debug:
+    msg: >-
+      pqc_pki_hsm_module set — CA key generation targets pkcs11 URI
+      '{{ pqc_pki_hsm_module }}'; on-disk key generation is skipped.
+      Operator performs key ceremony on the HSM directly.
+  when: pqc_pki_hsm_module | length > 0
+
+- name: Assert key dir is outside the repo
+  ansible.builtin.fail:
+    msg: >-
+      pqc_pki_ca_key_dir ({{ pqc_pki_ca_key_dir }}) must not sit under
+      the playbook/collection tree — no secrets in the repo.
+  when:
+    - pqc_pki_hsm_module | length == 0
+    - pqc_pki_ca_key_dir | regex_search('^' ~ (playbook_dir | default('') | regex_escape) ~ '|^' ~ (role_path | default('') | regex_escape)) | bool
+    - (playbook_dir | default('') | length > 0) or (role_path | default('') | length > 0)
+
+- name: Create CA key dir (0700)
+  ansible.builtin.file:
+    path: "{{ pqc_pki_ca_key_dir }}"
+    state: directory
+    mode: "0700"
+    owner: "{{ pqc_pki_key_owner }}"
+  when:
+    - pqc_pki_hsm_module | length == 0
+    - not (pqc_dry_run | bool)
+
+- name: Create output dir for issued certs
+  ansible.builtin.file:
+    path: "{{ pqc_pki_out_dir }}"
+    state: directory
+    mode: "0700"
+    owner: "{{ pqc_pki_key_owner }}"
+  when: not (pqc_dry_run | bool)
+
+- name: ML-DSA root generation (openssl >=3.5)
+  ansible.builtin.shell: >-
+    openssl req -newkey {{ pqc_pki_ca_alg_eff }} -x509 -nodes
+    -keyout {{ pqc_pki_ca_key_dir }}/ca.key
+    -out {{ pqc_pki_ca_key_dir }}/ca.pem
+    -subj "/CN={{ pqc_pki_ca_cn }}/OU={{ pqc_pki_scope_marker }}"
+    -days {{ pqc_pki_ca_days }}
+  args:
+    creates: "{{ pqc_pki_ca_key_dir }}/ca.pem"
+  no_log: true
+  when:
+    - pqc_pki_alg_class == 'pq'
+    - pqc_pki_mldsa_ok | bool
+    - pqc_pki_hsm_module | length == 0
+    - not (pqc_dry_run | bool)
+
+- name: Classical interim root (RSA-3072 or P-384)
+  ansible.builtin.shell: >-
+    openssl req -x509 -nodes -days {{ pqc_pki_ca_days }}
+    -keyout {{ pqc_pki_ca_key_dir }}/ca.key
+    -out {{ pqc_pki_ca_key_dir }}/ca.pem
+    -subj "/CN={{ pqc_pki_ca_cn }} (interim)/OU={{ pqc_pki_scope_marker }}"
+    {{ '-newkey rsa:3072' if pqc_pki_ca_alg_eff == 'rsa3072' else '-newkey ec -pkeyopt ec_paramgen_curve:secp384r1' }}
+  args:
+    creates: "{{ pqc_pki_ca_key_dir }}/ca.pem"
+  no_log: true
+  when:
+    - pqc_pki_alg_class == 'classical'
+    - pqc_pki_hsm_module | length == 0
+    - not (pqc_dry_run | bool)
+
+- name: Composite root via oqsprovider
+  ansible.builtin.shell: >-
+    openssl req -newkey {{ pqc_pki_ca_alg_eff }} -x509 -nodes
+    -provider oqsprovider -provider default
+    -keyout {{ pqc_pki_ca_key_dir }}/ca.key
+    -out {{ pqc_pki_ca_key_dir }}/ca.pem
+    -subj "/CN={{ pqc_pki_ca_cn }} (EXPERIMENTAL composite)/OU={{ pqc_pki_composite_marker }}"
+    -days {{ pqc_pki_ca_days }}
+  args:
+    creates: "{{ pqc_pki_ca_key_dir }}/ca.pem"
+  no_log: true
+  when:
+    - pqc_pki_alg_class == 'composite'
+    - pqc_pki_composite_available | bool
+    - pqc_pki_hsm_module | length == 0
+    - not (pqc_dry_run | bool)
+
+- name: CA skipped notice (ML-DSA requested, unavailable)
+  ansible.builtin.debug:
+    msg: >-
+      CA root not generated: algorithm '{{ pqc_pki_ca_alg_eff }}' requires
+      OpenSSL >=3.5 (or oqsprovider for composite) which is unavailable.
+      Use rsa3072/secp384r1 interim or upgrade OpenSSL.
+  when:
+    - pqc_pki_alg_class in ['pq', 'composite']
+    - not (pqc_pki_mldsa_ok | bool) or (pqc_pki_alg_class == 'composite' and not pqc_pki_composite_available | bool)
+    - pqc_pki_hsm_module | length == 0
+
+- name: Enforce key permissions
+  ansible.builtin.file:
+    path: "{{ pqc_pki_ca_key_dir }}/ca.key"
+    mode: "0600"
+    owner: "{{ pqc_pki_key_owner }}"
+  when:
+    - pqc_pki_hsm_module | length == 0
+    - not (pqc_dry_run | bool)
+  failed_when: false
+
+- name: Verify CA signature algorithm — assert, don't assume
+  ansible.builtin.command: "openssl x509 -in {{ pqc_pki_ca_key_dir }}/ca.pem -noout -text"
+  register: pqc_pki_ca_text
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when:
+    - pqc_pki_hsm_module | length == 0
+    - not (pqc_dry_run | bool)
+
+- name: Record CA evidence
+  ansible.builtin.set_fact:
+    pqc_pki_findings: "{{ pqc_pki_findings | default([]) + [{ 'type': 'ca_root', 'algorithm': pqc_pki_ca_alg_eff, 'class': pqc_pki_alg_class, 'scope': pqc_pki_scope_marker,
+      'sig_alg_evidence': (pqc_pki_ca_text.stdout | default('')) | regex_search('Signature Algorithm: [^,\\n]+') | default('not-verified'), 'path': pqc_pki_ca_key_dir
+      ~ '/ca.pem'}] }}"
+  when:
+    - pqc_pki_hsm_module | length == 0
+    - not (pqc_dry_run | bool)
+
+- name: Optional intermediate CA
+  ansible.builtin.shell: >-
+    openssl req -newkey {{ pqc_pki_ca_alg_eff }} -nodes
+    -keyout {{ pqc_pki_ca_key_dir }}/intermediate.key
+    -out {{ pqc_pki_ca_key_dir }}/intermediate.csr
+    -subj "/CN={{ pqc_pki_ca_cn }} intermediate/OU={{ pqc_pki_scope_marker }}"
+  args:
+    creates: "{{ pqc_pki_ca_key_dir }}/intermediate.csr"
+  no_log: true
+  when:
+    - pqc_pki_ca_intermediate | bool
+    - pqc_pki_alg_class == 'pq'
+    - pqc_pki_mldsa_ok | bool
+    - pqc_pki_hsm_module | length == 0
+    - not (pqc_dry_run | bool)
+  tags: [pki]

@@ -1,0 +1,77 @@
+---
+# Capability detection — openssl version, providers, sq/rpmsign.
+
+- name: Gather provider/toolchain facts
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "openssl version 2>/dev/null || true"
+    - "openssl list -signature-algorithms 2>/dev/null | grep -iE 'mldsa|mldsa_|ML-DSA' | head -20 || true"
+    - "openssl list -kem-algorithms 2>/dev/null | grep -iE 'mlkem|ml-kem' | head -10 || true"
+    - "openssl list -providers 2>/dev/null || true"
+    - "openssl list -signature-algorithms -provider oqsprovider 2>/dev/null | grep -iE 'mldsa|composite' | head -20 || true"
+    - "command -v sq rpmsign 2>/dev/null || true"
+    - "sq --version 2>/dev/null || true"
+  register: pqc_pki_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Compute capability facts
+  ansible.builtin.set_fact:
+    pqc_pki_openssl_ver: "{{ pqc_pki_probe.results[0].stdout | regex_search('\\d+\\.\\d+\\.\\d+') | default('0.0.0', true) }}"
+    pqc_pki_has_mldsa: "{{ pqc_pki_probe.results[1].stdout | default('') | length > 0 }}"
+    pqc_pki_providers: "{{ pqc_pki_probe.results[3].stdout | default('') }}"
+    pqc_pki_oqs_present: "{{ 'oqsprovider' in (pqc_pki_probe.results[3].stdout | default('') + pqc_pki_probe.results[4].stdout | default('')) }}"
+    pqc_pki_sq_present: "{{ 'sq' in (pqc_pki_probe.results[5].stdout | default('')) }}"
+    pqc_pki_rpmsign_present: "{{ 'rpmsign' in (pqc_pki_probe.results[5].stdout | default('')) }}"
+
+- name: oqsprovider version
+  ansible.builtin.shell: "openssl list -providers -verbose 2>/dev/null | grep -A3 -i oqs || true"
+  register: pqc_pki_oqs_ver_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_pki_oqs_present | bool
+
+- name: OpenSSL >=3.5 gate
+  ansible.builtin.set_fact:
+    pqc_pki_openssl_ge35: "{{ pqc_pki_openssl_ver is version('3.5.0', '>=') }}"
+    pqc_pki_openssl_ge30: "{{ pqc_pki_openssl_ver is version('3.0.0', '>=') }}"
+
+- name: Composite availability
+  ansible.builtin.set_fact:
+    pqc_pki_composite_available: >-
+      {{ pqc_pki_composite | bool and pqc_experimental | bool
+         and pqc_pki_oqs_present | bool and pqc_pki_openssl_ge30 | bool }}
+
+- name: ML-DSA issuance decision
+  ansible.builtin.set_fact:
+    pqc_pki_mldsa_ok: "{{ pqc_pki_openssl_ge35 | bool and pqc_pki_has_mldsa | bool }}"
+
+- name: Composite skipped notice
+  ansible.builtin.debug:
+    msg: >-
+      Composite certificates requested but unavailable: need
+      pqc_pki_composite + pqc_experimental + oqsprovider >=0.12 on
+      OpenSSL >=3.0. Skipping all composite paths.
+  when:
+    - pqc_pki_composite | bool
+    - not pqc_pki_composite_available | bool
+
+- name: OpenSSL <3.5 warning (interim classical CA still allowed)
+  ansible.builtin.debug:
+    msg: >-
+      OpenSSL {{ pqc_pki_openssl_ver }} <3.5: native ML-DSA issuance
+      unavailable — skipping ML-DSA CA paths. Interim RSA-3072/P-384 CA
+      remains permitted (NSA interim baseline) unless pqc_strict.
+  when:
+    - not pqc_pki_mldsa_ok | bool
+    - not pqc_strict | bool
+
+- name: Strict failure on missing ML-DSA
+  ansible.builtin.fail:
+    msg: "pqc_strict: ML-DSA requires OpenSSL >=3.5."
+  when:
+    - pqc_strict | bool
+    - not pqc_pki_mldsa_ok | bool
+    - pqc_pki_ca_algorithm in ['mldsa65', 'mldsa87']

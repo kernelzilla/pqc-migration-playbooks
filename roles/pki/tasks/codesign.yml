@@ -1,0 +1,62 @@
+---
+# Code/package signing — implement what exists, document what doesn't.
+
+- name: RHEL >=10.1 RPM multisig path (opt-in)
+  when:
+    - pqc_pki_codesign_rpm | bool
+    - ansible_os_family == 'RedHat'
+    - ansible_distribution_major_version | int >= 10
+    - not (pqc_dry_run | bool)
+  block:
+    - name: Check sq + rpmsign availability
+      ansible.builtin.debug:
+        msg: >-
+          RPM PQ signing path requires Sequoia sq and RHEL 10.1
+          tech-preview rpmsign: sq={{ pqc_pki_sq_present }},
+          rpmsign={{ pqc_pki_rpmsign_present }}.
+      failed_when: false
+
+    - name: Generate ML-DSA-87 signing key (RFC 9580 profile)
+      ansible.builtin.shell: >-
+        {{ pqc_pki_sq_bin }} key generate --cipher-suite mldsa87 --profile rfc9580
+        --export {{ pqc_pki_ca_key_dir }}/rpm-signing-key.pgp
+        --rev-cert {{ pqc_pki_ca_key_dir }}/rpm-signing-rev.pgp
+      args:
+        creates: "{{ pqc_pki_ca_key_dir }}/rpm-signing-key.pgp"
+      no_log: true
+      when: pqc_pki_sq_present | bool
+      failed_when: false
+
+    - name: Enforce signing-key permissions
+      ansible.builtin.file:
+        path: "{{ pqc_pki_ca_key_dir }}/rpm-signing-key.pgp"
+        mode: "0600"
+      failed_when: false
+
+    - name: Record RPM signing evidence
+      ansible.builtin.set_fact:
+        pqc_pki_findings: "{{ pqc_pki_findings | default([]) + [{'type': 'codesign', 'platform': 'rpm', 'path': 'rpmsign RPMv6 multisig + OpenPGP v6 (sq mldsa87 rfc9580)',
+          'status': 'available-tech-preview', 'sq_present': pqc_pki_sq_present | bool, 'rpmsign_present': pqc_pki_rpmsign_present | bool}] }}"
+
+- name: Debian/apt — documented no-PQ-path finding
+  ansible.builtin.set_fact:
+    pqc_pki_findings: "{{ pqc_pki_findings | default([]) + [{'type': 'codesign', 'platform': 'deb-apt', 'status': 'no-pq-path', 'reason': 'apt/.deb signing follows
+      the OpenPGP PQC draft; GnuPG 2.5 has composite ML-KEM encryption keys via LibrePGP but no ML-DSA signing support — documented, not faked'}] }}"
+  when: ansible_os_family == 'Debian'
+
+- name: LMS/XMSS firmware-signing guidance (docs only)
+  ansible.builtin.debug:
+    msg: >-
+      CNSA 2.0 firmware signing uses LMS/XMSS (SP 800-208); LMS
+      SHA-256/192 is the recommended parameter set. Guidance only —
+      no implementation in this role.
+  tags: [pki]
+
+- name: Non-RPM platform note
+  ansible.builtin.debug:
+    msg: >-
+      RPM multisig path skipped: requires RHEL >=10.1 with tech-preview
+      rpmsign and pqc_pki_codesign_rpm=true.
+  when:
+    - not (pqc_pki_codesign_rpm | bool and ansible_os_family == 'RedHat' and ansible_distribution_major_version | int >= 10)
+    - ansible_os_family != 'Debian'

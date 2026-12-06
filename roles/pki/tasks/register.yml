@@ -1,0 +1,34 @@
+---
+# Register pqc_verify_results.pki + domain facts (rule 12).
+
+- name: Dev-only secrets self-check (never run in normal flows)
+  ansible.builtin.command: >-
+    sh -c 'grep -rEl "BEGIN .*PRIVATE KEY" "{{ playbook_dir | default(".") }}" 2>/dev/null | grep -v "^Binary" | head -20 || true'
+  register: pqc_pki_secret_scan
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  tags: ["never", "dev_secrets_scan"]
+
+- name: Fail if private key material is in the repo
+  ansible.builtin.fail:
+    msg: >-
+      PEM private-key material found under the playbook tree: {{ pqc_pki_secret_scan.stdout_lines }}.
+      No secrets in the repo (AGENTS.md rule 8).
+  when: pqc_pki_secret_scan.stdout | default('') | length > 0
+  tags: ["never", "dev_secrets_scan"]
+
+- name: Set domain facts
+  ansible.builtin.set_fact:
+    pqc_pki_capable:
+      mldsa: "{{ pqc_pki_mldsa_ok | default(false) }}"
+      composite: "{{ pqc_pki_composite_available | default(false) }}"
+      hsm: "{{ pqc_pki_hsm_module | default('') | length > 0 }}"
+      sq: "{{ pqc_pki_sq_present | default(false) }}"
+      rpmsign: "{{ pqc_pki_rpmsign_present | default(false) }}"
+
+- name: Register PKI verification results
+  ansible.builtin.set_fact:
+    pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'pki': {'ca_algorithm': pqc_pki_ca_alg_eff | default(''), 'ca_class': pqc_pki_alg_class |
+      default(''), 'scope': pqc_pki_scope_marker, 'capability': pqc_pki_capable | default({}), 'findings': pqc_pki_findings | default([]), 'issued_count': (pqc_pki_reissue_res.results
+      | default([]) | selectattr('rc', 'equalto', 0) | list | length), 'anchor_distributed': pqc_pki_distribute_anchor | bool}}) }}"

@@ -1,0 +1,21 @@
+---
+- name: Update ca-certificates
+  ansible.builtin.command: update-ca-certificates
+  listen: Update ca-certificates
+  changed_when: true
+
+- name: Update ca-trust
+  ansible.builtin.command: update-ca-trust
+  listen: Update ca-trust
+  changed_when: true
+  failed_when: false
+
+- name: Rehash certctl
+  ansible.builtin.command: certctl rehash
+  listen: Rehash certctl
+  changed_when: true
+  failed_when: false
+
+- name: Rollback pki
+  ansible.builtin.include_tasks: rollback.yml
+  listen: Rollback pki

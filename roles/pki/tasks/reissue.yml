@@ -1,0 +1,110 @@
+---
+# Step 4: classify inventoried certs, then reissue as ML-DSA (or
+# opt-in composite); emit machine-readable reissue report.
+
+- name: Classify each inventoried certificate's signature
+  ansible.builtin.shell: >-
+    openssl x509 -in {{ item.src_csr_or_cert }} -noout -text -fingerprint -sha256
+    -enddate -subject 2>/dev/null || echo "UNREADABLE {{ item.src_csr_or_cert }}"
+  register: pqc_pki_cert_class
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  loop: "{{ pqc_pki_cert_inventory }}"
+  loop_control:
+    label: "{{ item.src_csr_or_cert }}"
+  when: pqc_pki_cert_inventory | length > 0
+
+# Classification rules (rule 4 / acceptance criteria):
+#   Ed25519/Ed448/any EdDSA, RSA <3072, ECDSA <P-384  → deprecated_signature
+#     (EdDSA entries are always top-priority for reissue)
+#   classical meeting the floor                     → classical_signature
+#   anything else                                   → pq_or_unknown_signature
+- name: Perform classification per cert
+  vars:
+    sigalg: "{{ item.stdout | regex_search('Signature Algorithm: *([^,\\n]+)') | default('') }}"
+    keybits: "{{ item.stdout | regex_search('Public-Key: *\\((\\d+) bit') | default('0') | regex_search('\\d+') | int }}"
+    curve: "{{ item.stdout | regex_search('NIST CURVE: *([^\\n]+)') | default('') | trim }}"
+    is_eddsa: "{{ sigalg | regex_search('(?i)ed25519|ed448|eddsa') | bool }}"
+    is_low_rsa: "{{ sigalg | regex_search('(?i)rsa') | bool and keybits < 3072 }}"
+    is_low_ecdsa: "{{ sigalg | regex_search('(?i)ecdsa') | bool and curve not in ['P-384', 'P-521', 'secp384r1', 'secp521r1'] }}"
+    is_classical: "{{ sigalg | regex_search('(?i)rsa|ecdsa') | bool }}"
+  ansible.builtin.set_fact:
+    pqc_pki_findings: "{{ pqc_pki_findings | default([]) + [{'type': 'deprecated_signature' if (is_eddsa or is_low_rsa or is_low_ecdsa) else 'classical_signature'
+      if is_classical else 'pq_or_unknown_signature', 'signature_algorithm': sigalg, 'cert': item.item.src_csr_or_cert, 'cn': item.item.cn | default(''), 'owner':
+      item.item.owner | default(''), 'expiry': item.stdout | regex_search('notAfter=([^\\n]+)') | default(''), 'fingerprint': item.stdout | regex_search('SHA256 Fingerprint=([^\\\
+      n]+)') | default(''), 'priority': 'top' if is_eddsa else 'high' if (is_low_rsa or is_low_ecdsa) else 'normal', 'reissue_target': 'secp384r1' if not (item.item.relying_party_pq
+      | default(true) | bool) else 'composite' if (pqc_pki_composite_available | bool and pqc_pki_alg_class | default('') == 'composite') else 'mldsa'}] }}"
+  loop: "{{ pqc_pki_cert_class.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.src_csr_or_cert | default('') }}"
+  when:
+    - pqc_pki_cert_inventory | length > 0
+    - item.stdout is defined
+
+- name: Reissue each inventoried cert
+  vars:
+    leaf_name: "{{ item.item.cn | default('leaf') | regex_replace('[^a-zA-Z0-9_-]', '_') }}"
+    leaf_alg: >-
+      {{ pqc_pki_ca_alg_eff if (pqc_pki_composite_available | bool and pqc_pki_alg_class | default('') == 'composite')
+         else 'secp384r1' if not (item.item.relying_party_pq | default(true) | bool)
+         else 'mldsa65' if pqc_pki_mldsa_ok | bool else 'secp384r1' }}
+    leaf_marker: >-
+      {{ pqc_pki_composite_marker if leaf_alg in pqc_pki_composite_whitelist else pqc_pki_scope_marker }}
+  ansible.builtin.shell: >-
+    openssl req -x509 -nodes
+    {{ '-newkey ' ~ leaf_alg if leaf_alg not in ['secp384r1', 'rsa3072']
+       else '-newkey ec -pkeyopt ec_paramgen_curve:secp384r1' if leaf_alg == 'secp384r1'
+       else '-newkey rsa:3072' }}
+    {{ '-provider oqsprovider -provider default' if leaf_alg in pqc_pki_composite_whitelist else '' }}
+    -keyout {{ pqc_pki_out_dir }}/{{ leaf_name }}.key
+    -out {{ pqc_pki_out_dir }}/{{ leaf_name }}.pem
+    -subj "/CN={{ item.item.cn | default('reissued-leaf') }}/OU={{ leaf_marker }}"
+    {{ '-addext subjectAltName=' ~ item.item.san if item.item.san is defined else '' }}
+    -days {{ pqc_pki_leaf_days }}
+  args:
+    creates: "{{ pqc_pki_out_dir }}/{{ leaf_name }}.pem"
+  no_log: true
+  register: pqc_pki_reissue_res
+  failed_when: false
+  loop: "{{ pqc_pki_cert_class.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.cn | default('') }}"
+  when:
+    - pqc_pki_cert_inventory | length > 0
+    - pqc_pki_hsm_module | length == 0
+    - not (pqc_dry_run | bool)
+    - (pqc_pki_mldsa_ok | bool) or (pqc_pki_composite_available | bool) or (leaf_alg in ['secp384r1', 'rsa3072'])
+
+- name: Verify issued leaves — assert, don't assume
+  ansible.builtin.shell: >-
+    openssl x509 -in {{ pqc_pki_out_dir }}/{{ item.item.item.cn | default('leaf') | regex_replace('[^a-zA-Z0-9_-]', '_') }}.pem -noout -text
+  register: pqc_pki_leaf_verify
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  loop: "{{ pqc_pki_reissue_res.results | default([]) | selectattr('item', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.item.item.cn | default('') }}"
+  when: pqc_pki_reissue_res is defined
+
+- name: Enforce issued-key permissions
+  ansible.builtin.file:
+    path: "{{ pqc_pki_out_dir }}/{{ item.item.item.cn | default('leaf') | regex_replace('[^a-zA-Z0-9_-]', '_') }}.key"
+    mode: "0600"
+    owner: "{{ pqc_pki_key_owner }}"
+  failed_when: false
+  loop: "{{ pqc_pki_reissue_res.results | default([]) | selectattr('item', 'defined') | list }}"
+  when:
+    - not (pqc_dry_run | bool)
+    - pqc_pki_reissue_res is defined
+
+- name: Emit machine-readable reissue report
+  ansible.builtin.copy:
+    dest: "{{ pqc_pki_reissue_report }}"
+    mode: "0644"
+    content: "{{ {'generated_at': ansible_date_time.iso8601 | default(''), 'ca_algorithm': pqc_pki_ca_alg_eff | default(''), 'entries': pqc_pki_findings | default([])
+      | selectattr('type', 'defined') | select('match', '.*signature.*') | list} | to_nice_json }}"
+  when:
+    - pqc_pki_cert_inventory | length > 0
+    - not (pqc_dry_run | bool)

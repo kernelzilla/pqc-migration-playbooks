@@ -1,0 +1,27 @@
+---
+# Rollback — invoked via pqc_pki_rollback=true or the Rollback pki
+# handler. CA keys are NEVER deleted by rollback (key custody); only
+# managed anchor installs and issued artifacts are unwound.
+
+- name: Remove distributed anchor (if installed by this role)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "/usr/local/share/ca-certificates/{{ pqc_pki_anchor_name }}.crt"
+    - "/etc/pki/ca-trust/source/anchors/{{ pqc_pki_anchor_name }}.pem"
+    - "/usr/local/share/certs/{{ pqc_pki_anchor_name }}.crt"
+    - "/etc/openssl/certs/{{ pqc_pki_anchor_name }}.pem"
+  notify:
+    - Update ca-certificates
+    - Update ca-trust
+    - Rehash certctl
+
+- name: Report rollback scope
+  ansible.builtin.debug:
+    msg: >-
+      PKI rollback: anchor files removed and trust stores notified to
+      refresh. CA key dir {{ pqc_pki_ca_key_dir }} and issued certs in
+      {{ pqc_pki_out_dir }} are intentionally retained — destroying
+      private keys is a manual custody decision (HSM/vault wipe or
+      secure deletion), never automated.

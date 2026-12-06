@@ -1,0 +1,46 @@
+---
+- name: Verify — pki role results
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert pqc_verify_results.pki registered
+      ansible.builtin.assert:
+        that:
+          - "'pki' in (pqc_verify_results | default({}))"
+        fail_msg: "pqc_verify_results.pki not registered"
+
+    - name: Assert capability facts present
+      ansible.builtin.assert:
+        that:
+          - pqc_pki_capable is defined
+          - pqc_pki_findings is defined
+        fail_msg: "pki domain facts missing"
+
+    - name: Verify CA signature algorithm when ML-DSA was possible
+      ansible.builtin.command: >-
+        {{ role_path }}/../../scripts/pqc-ca.sh verify -d /tmp/molecule-pqc-ca -f /tmp/molecule-pqc-ca/ca.pem
+      register: ca_verify
+      changed_when: false
+      failed_when: false
+      when: pqc_pki_mldsa_ok | default(false) | bool
+
+    - name: Assert verify passed and showed ML-DSA
+      ansible.builtin.assert:
+        that:
+          - ca_verify.rc | default(1) == 0
+          - "'ML-DSA' in (ca_verify.stdout | default('')) or 'mldsa' in (ca_verify.stdout | default('') | lower)"
+        fail_msg: "CA verify failed or no ML-DSA signature algorithm"
+      when: pqc_pki_mldsa_ok | default(false) | bool
+
+    - name: Assert no private key outside the molecule tmpdir
+      ansible.builtin.command: >-
+        find /etc /usr/local/share/ca-certificates -name '*.key' -newer /etc/hostname 2>/dev/null | head
+      register: stray_keys
+      changed_when: false
+      failed_when: false
+
+    - name: No stray keys
+      ansible.builtin.assert:
+        that:
+          - (stray_keys.stdout | default('') | length) == 0
+        fail_msg: "private key material written outside key dir: {{ stray_keys.stdout }}"

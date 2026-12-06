@@ -1,0 +1,49 @@
+---
+# pki role defaults — every var prefixed pqc_.
+
+# Gates
+pqc_pki_enabled: true
+pqc_strict: false
+pqc_dry_run: false
+pqc_experimental: false
+pqc_pki_composite: false # draft-ietf-lamps-pq-composite-sigs (RFC Editor queue, NOT an RFC)
+pqc_pure_ack: false # required for pure/cnsa2 CA algorithm
+
+# CA parameters
+pqc_pki_ca_algorithm: mldsa65 # mldsa65 | mldsa87 | rsa3072 | secp384r1 | composite algs (opt-in)
+pqc_pki_ca_cn: "fluxcapacitor.pqc private test root"
+pqc_pki_ca_intermediate: false
+pqc_pki_ca_days: 3650
+pqc_pki_leaf_days: 365
+
+# Private/test-PKI enforcement (rule 2/8: private scope is enforced, not assumed)
+pqc_pki_scope: private
+pqc_pki_scope_marker: pqc-private-test-pki
+pqc_pki_composite_marker: experimental-composite
+
+# Key custody — generated on-host, never in the repo
+pqc_pki_ca_key_dir: /root/pqc-ca
+pqc_pki_key_owner: root
+pqc_pki_out_dir: /root/pqc-issued
+pqc_pki_hsm_module: "" # pkcs11 URI; skips on-disk key generation entirely
+
+# Trust anchors — opt-in, additive-first (defaults MUST modify no trust store)
+pqc_pki_distribute_anchor: false
+pqc_pki_retire_classical_anchor: false
+pqc_pki_anchor_name: pqc-private-root
+
+# Reissuance pipeline
+pqc_pki_cert_inventory: [] # [{src_csr_or_cert, cn, san, owner}]
+pqc_pki_reissue_report: "{{ pqc_pki_out_dir }}/reissue-report.json"
+
+# Code signing
+pqc_pki_codesign_rpm: false # RHEL >=10.1 tech-preview rpmsign path
+pqc_pki_sq_bin: sq
+
+# Composite algorithm whitelist (floor-compliant classical halves ONLY —
+# p256_mldsa44 and ed*_mldsa* are excluded by policy even though the
+# LAMPS draft defines them)
+pqc_pki_composite_whitelist:
+  - rsa3072_mldsa44
+  - p384_mldsa65
+  - p521_mldsa87

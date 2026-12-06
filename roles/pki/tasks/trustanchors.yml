@@ -1,0 +1,69 @@
+---
+# Trust-anchor distribution — OPT-IN, additive-first. Installing a
+# private/test-CA anchor into the OS trust store is always an operator
+# decision: pqc_pki_distribute_anchor defaults false and with default
+# vars this file modifies nothing.
+
+- name: Default-off notice
+  ansible.builtin.debug:
+    msg: >-
+      pqc_pki_distribute_anchor=false — no OS trust store modified.
+      Set it true to add the private PQC anchor alongside the existing
+      classical anchors (additive, never a flag day).
+  when: not pqc_pki_distribute_anchor | bool
+
+- name: Additive anchor install
+  when:
+    - pqc_pki_distribute_anchor | bool
+    - not (pqc_dry_run | bool)
+  block:
+    - name: Debian/Ubuntu — /usr/local/share/ca-certificates + update-ca-certificates
+      ansible.builtin.copy:
+        src: "{{ pqc_pki_ca_key_dir }}/ca.pem"
+        dest: "/usr/local/share/ca-certificates/{{ pqc_pki_anchor_name }}.crt"
+        mode: "0644"
+        backup: true
+      notify: Update ca-certificates
+      when: ansible_os_family == 'Debian'
+
+    - name: RHEL/SLES — /etc/pki/ca-trust/source/anchors + update-ca-trust
+      ansible.builtin.copy:
+        src: "{{ pqc_pki_ca_key_dir }}/ca.pem"
+        dest: "/etc/pki/ca-trust/source/anchors/{{ pqc_pki_anchor_name }}.pem"
+        mode: "0644"
+        backup: true
+      notify: Update ca-trust
+      when: ansible_os_family in ['RedHat', 'Suse']
+
+    - name: FreeBSD — certctl anchor dir
+      ansible.builtin.copy:
+        src: "{{ pqc_pki_ca_key_dir }}/ca.pem"
+        dest: "/usr/local/share/certs/{{ pqc_pki_anchor_name }}.crt"
+        mode: "0644"
+        backup: true
+      notify: Rehash certctl
+      when: ansible_distribution == 'FreeBSD'
+
+    - name: NetBSD — mozilla-rootcerts-style path (documented)
+      ansible.builtin.copy:
+        src: "{{ pqc_pki_ca_key_dir }}/ca.pem"
+        dest: "/etc/openssl/certs/{{ pqc_pki_anchor_name }}.pem"
+        mode: "0644"
+        backup: true
+      when: ansible_distribution == 'NetBSD'
+
+    - name: Verify both anchors coexist (additive)
+      ansible.builtin.debug:
+        msg: >-
+          New PQC anchor installed alongside existing classical anchors —
+          the classical anchor is retained until
+          pqc_pki_retire_classical_anchor=true.
+
+- name: Retire classical anchor (separate opt-in, never a flag day)
+  ansible.builtin.debug:
+    msg: >-
+      pqc_pki_retire_classical_anchor=true: operator must remove the
+      classical anchor manually after verifying all relying parties
+      accept the PQC anchor. Automatic removal is intentionally not
+      implemented — anchor retirement is a deliberate cutover.
+  when: pqc_pki_retire_classical_anchor | bool

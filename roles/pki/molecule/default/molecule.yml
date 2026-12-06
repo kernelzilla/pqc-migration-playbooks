@@ -1,0 +1,39 @@
+---
+driver:
+  name: docker
+platforms:
+  - name: debian13
+    image: debian:trixie
+    command: /sbin/init
+    volumes: [/sys/fs/cgroup:/sys/fs/cgroup:rw]
+    cgroupns_mode: host
+    privileged: true
+    pre_build_image: true
+provisioner:
+  name: ansible
+  config_options:
+    defaults:
+      interpreter_python: auto_silent
+  inventory:
+    group_vars:
+      all:
+        pqc_dry_run: false
+        pqc_pki_ca_key_dir: /tmp/molecule-pqc-ca
+        pqc_pki_out_dir: /tmp/molecule-pqc-issued
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - lint
+    - cleanup
+    - destroy
+    - dependency
+    - syntax
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - side_effect
+    - verify
+    - cleanup
+    - destroy
