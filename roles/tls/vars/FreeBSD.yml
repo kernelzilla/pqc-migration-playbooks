@@ -1,0 +1,11 @@
+---
+# OS matrix — FreeBSD (digest 6). Base vs ports OpenSSL.
+pqc_tls_os_matrix:
+  mechanism: native
+  openssl_shipped:
+    "14": "3.0.x (EOL upstream 2026-09-07)"
+    "15": "3.5.x in base"
+  notes:
+    "14": "TLS PQC via security/openssl-oqsprovider port (module at /usr/local/lib/ossl-modules/)"
+    "15": "TLS+SSH PQC default-on in base; official pkgs link base OpenSSL"
+  oqsprovider_module_dir: /usr/local/lib/ossl-modules

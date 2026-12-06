@@ -1,0 +1,38 @@
+---
+# Post-change verification: assert negotiated groups via s_client
+# against local listeners. Warn-forward, never hard-fail, unless
+# pqc_strict. Results register for the verify tag.
+
+- name: Build (daemon, port) verification pairs
+  ansible.builtin.set_fact:
+    pqc_tls_verify_pairs: >-
+      {{ pqc_tls_verify_pairs | default([]) + [
+          {'daemon': item, 'port': (pqc_tls_verify_ports[item] | default([443]))}] }}
+  loop: "{{ pqc_tls_daemons_present | default([]) | select('in', pqc_tls_verify_ports.keys() | list) | list }}"
+
+- name: Probe negotiated group per daemon/port
+  ansible.builtin.shell: >-
+    openssl s_client -groups {{ pqc_tls_effective_groups.split(':')[0] }}
+    -tls1_3 -connect 127.0.0.1:{{ item.1 }} -brief </dev/null
+  loop: "{{ pqc_tls_verify_pairs | default([]) | subelements('port') | list }}"
+  register: pqc_tls_verify_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Record negotiated-group evidence
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{ 'surface': item.item.0.daemon, 'type': 'negotiated_group', 'detail': (item.stdout | default('') | regex_search('Negotiated
+      TLS1.3 group: \\S+|CONNECTION ESTABLISHED') | default('probe_failed')), 'port': item.item.1 }] }}"
+  loop: "{{ pqc_tls_verify_probe.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.0.daemon }}:{{ item.item.1 }}"
+
+- name: Warn where hybrid group was not negotiated
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: TLS probe on 127.0.0.1:{{ item.item.1 }} did not confirm
+      the expected group — daemon may not be listening or hybrid groups
+      may not be active yet.
+  loop: "{{ pqc_tls_verify_probe.results | default([]) | rejectattr('stdout', 'search', 'Negotiated|ESTABLISHED') | list }}"
+  when: not pqc_strict | bool

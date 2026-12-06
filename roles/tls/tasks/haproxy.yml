@@ -1,0 +1,39 @@
+---
+# HAProxy: ssl-default-bind-curves / ssl-default-server-curves in
+# global (colon-delimited). Validate `haproxy -c -f` before reload;
+# verify linked OpenSSL via `haproxy -vv`.
+
+- name: Locate haproxy.cfg
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/haproxy/haproxy.cfg
+    - /usr/local/etc/haproxy/haproxy.cfg
+    - /usr/local/etc/haproxy.cfg
+  register: pqc_tls_haproxy_cfg
+  changed_when: false
+  check_mode: false
+
+- name: Resolve haproxy.cfg path
+  ansible.builtin.set_fact:
+    pqc_tls_haproxy_cfg_path: >-
+      {{ pqc_tls_haproxy_cfg.results
+         | selectattr('stat.exists')
+         | map(attribute='stat.path') | first | default('') }}
+
+- name: Apply ssl-default curves in global section
+  ansible.builtin.blockinfile:
+    path: "{{ pqc_tls_haproxy_cfg_path }}"
+    marker: "  # {mark} ANSIBLE MANAGED pqc curves"
+    insertafter: "^global"
+    backup: true
+    block: |
+      # RFC 10024 hybrid groups; colon-delimited. X25519 retained for
+      # ClientHello-fragmentation tolerance (digest 7.2).
+      ssl-default-bind-curves {{ pqc_tls_effective_groups }}
+      ssl-default-server-curves {{ pqc_tls_effective_groups }}
+  when:
+    - pqc_tls_haproxy_cfg_path != ''
+    - pqc_tls_capable.haproxy.capability | default('skip') != 'skip'
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload haproxy

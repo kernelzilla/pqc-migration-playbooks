@@ -1,0 +1,6 @@
+---
+- name: Converge — tls role
+  hosts: all
+  gather_facts: true
+  roles:
+    - role: tls

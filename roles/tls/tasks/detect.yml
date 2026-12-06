@@ -1,0 +1,66 @@
+---
+# Per-daemon linked-OpenSSL detection. NEVER infer capability from the
+# CLI `openssl version` alone (digest 7.1).
+
+- name: Probe OpenSSL CLI version and provider list
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "openssl version -a"
+    - "openssl list -providers"
+    - "openssl list -tls-groups -tls1_3"
+    - "openssl list -kem-algorithms"
+  register: pqc_tls_cli_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Extract CLI OpenSSL version
+  ansible.builtin.set_fact:
+    pqc_tls_openssl_version: >-
+      {{ (pqc_tls_cli_probe.results[0].stdout_lines | default([]) | first | default(''))
+         | regex_replace('^(OpenSSL|LibreSSL)\s+([0-9]+\.[0-9]+(\.[0-9]+)?[a-z]?).*$', '\2') }}
+    pqc_tls_openssl_ge35: >-
+      {{ (pqc_tls_cli_probe.results[0].stdout_lines | default([]) | first | default(''))
+         | regex_replace('^(OpenSSL|LibreSSL)\s+([0-9]+\.[0-9]+(\.[0-9]+)?[a-z]?).*$', '\2')
+         is version('3.5', '>=') }}
+    pqc_tls_oqs_active: >-
+      {{ 'oqsprovider' in (pqc_tls_cli_probe.results[1].stdout | default('')) }}
+
+- name: Probe daemon binaries and linked TLS libraries
+  ansible.builtin.command: "sh -c '{{ item.probe }}'"
+  loop:
+    - daemon: nginx
+      probe: "command -v nginx >/dev/null && { nginx -V 2>&1 | head -2; ldd \"$(command -v nginx)\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\.so[^ ]*|libgnutls[^
+        ]*|libmbedtls[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: apache
+      probe: "b=$(command -v apache2 || command -v httpd || true); [ -n \"$b\" ] && { $b -v 2>&1 | head -1; m=$(find /usr/lib /usr/local/lib /usr/libexec -name mod_ssl.so
+        2>/dev/null | head -1); [ -n \"$m\" ] && ldd \"$m\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\.so[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - { daemon: haproxy, probe: "command -v haproxy >/dev/null && haproxy -vv 2>&1 | grep -iE 'version|ssl|openssl' | head -5" }
+    - daemon: lighttpd
+      probe: "command -v lighttpd >/dev/null && { lighttpd -v 2>&1 | head -1; ldd \"$(command -v lighttpd)\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libgnutls[^
+        ]*|libmbedtls[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: postfix
+      probe: "command -v postconf >/dev/null && { postconf -h mail_version 2>/dev/null; ldd \"$(command -v postfix 2>/dev/null || command -v postconf)\" 2>/dev/null
+        | grep -oE 'libssl\\.so[^ ]*|libcrypto\\.so[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+  register: pqc_tls_daemon_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Determine which daemons are present
+  ansible.builtin.set_fact:
+    pqc_tls_daemons_present: >-
+      {{ pqc_tls_daemon_probe.results
+         | selectattr('stdout', 'defined')
+         | rejectattr('stdout', 'equalto', '')
+         | map(attribute='item.daemon') | list }}
+
+- name: Compute capability per daemon (native / crypto-policies / oqsprovider / skip)
+  ansible.builtin.set_fact:
+    pqc_tls_capable: "{{ pqc_tls_capable | combine({item.item.daemon: {'present': true, 'linked_libs': item.stdout | default(''), 'capability': ('native' if pqc_tls_openssl_ge35
+      else 'crypto-policies' if (ansible_os_family in ['RedHat', 'Suse'] and (item.stdout | default('') | regex_search('libssl'))) else 'oqsprovider' if (pqc_tls_oqs_active
+      or (pqc_tls_oqsprovider | bool and pqc_experimental | bool)) else 'skip'), 'build_info': (item.stdout_lines | default([]) | first | default(''))}}) }}"
+  loop: "{{ pqc_tls_daemon_probe.results }}"
+  loop_control:
+    label: "{{ item.item.daemon }}"
+  when: item.stdout | default('') | length > 0

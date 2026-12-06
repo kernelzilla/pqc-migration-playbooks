@@ -1,0 +1,46 @@
+---
+# nginx: remove pinned classical-only ssl_ecdh_curve lists (backup +
+# diff); only write ssl_conf_command Groups (nginx >=1.19.4) when a
+# non-default ordering is needed. Default `auto` already negotiates
+# hybrids on OpenSSL 3.5+.
+
+- name: Find pinned ssl_ecdh_curve directives
+  ansible.builtin.shell: "grep -rns 'ssl_ecdh_curve' /etc/nginx /usr/local/etc/nginx 2>/dev/null || true"
+  register: pqc_tls_nginx_pins
+  changed_when: false
+  check_mode: false
+
+- name: Record pinned-curve findings
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'nginx', 'type': 'pinned_curve', 'action': 'remove', 'detail': item}] }}"
+  loop: "{{ pqc_tls_nginx_pins.stdout_lines | default([]) }}"
+
+- name: Comment out pinned ssl_ecdh_curve lines
+  ansible.builtin.replace:
+    path: "{{ item.split(':')[0] }}"
+    regexp: "^(\\s*)ssl_ecdh_curve\\s+([^;]+);"
+    replace: "\\1# pqc: pinned curve removed — see backup\\n\\1# ssl_ecdh_curve \\2;"
+    backup: true
+  loop: "{{ pqc_tls_nginx_pins.stdout_lines | default([]) | map('regex_replace', '^([^:]+):.*$', '\\1') | unique | list }}"
+  when:
+    - pqc_tls_nginx_pins.stdout | default('') | length > 0
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload nginx
+
+- name: Determine whether an explicit Groups line is required
+  ansible.builtin.set_fact:
+    pqc_tls_nginx_needs_groups: >-
+      {{ pqc_tls_profile != 'hybrid'
+         or pqc_tls_groups != 'X25519MLKEM768:X25519:prime256v1:secp384r1' }}
+
+- name: Write ssl_conf_command Groups drop-in when needed
+  ansible.builtin.template:
+    src: nginx-pqc-groups.conf.j2
+    dest: "{{ pqc_tls_nginx_dropin_dir }}/00-pqc-groups.conf"
+    mode: "0644"
+    backup: true
+  when:
+    - pqc_tls_nginx_needs_groups | bool
+    - not (pqc_dry_run | bool)
+    - pqc_tls_capable.nginx.capability | default('skip') != 'skip'
+  notify: Validate and reload nginx

@@ -1,0 +1,30 @@
+---
+galaxy_info:
+  role_name: tls
+  namespace: fluxcapacitor
+  author: flux-capacitor contributors
+  description: >-
+    Hybrid post-quantum TLS 1.3 key exchange (RFC 10024): detect the
+    OpenSSL library each TLS daemon actually links, enable
+    X25519MLKEM768-preferred group lists, remove pinned classical
+    curves, verify negotiated groups.
+  company: Cognition
+  license: Apache-2.0
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions: [noble, questing, resolute]
+    - name: Debian
+      versions: [bookworm, trixie, forky]
+    - name: EL
+      versions: ["9", "10"]
+    - name: SLES
+      versions: ["15", "16"]
+    - name: opensuse
+      versions: ["all"]
+    - name: FreeBSD
+      versions: ["all"]
+    - name: NetBSD
+      versions: ["all"]
+  galaxy_tags: [security, pqc, postquantum, crypto, tls]
+dependencies: []

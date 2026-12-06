@@ -1,0 +1,41 @@
+---
+# Apache httpd: SSLOpenSSLConfCmd Groups (>=2.4.8, mod_ssl against
+# OpenSSL 3.5+). Gate restarts on BOTH apachectl configtest AND the
+# linked-libssl check — a passing configtest does not prove the daemon
+# will start (digest 7.1).
+
+- name: Find pinned curve directives in Apache configs
+  ansible.builtin.shell: "grep -rnsE 'SSLOpenSSLConfCmd.*(Curves|Groups)|ssl_ecdh_curve' /etc/apache2 /etc/httpd /usr/local/etc/apache24 2>/dev/null || true"
+  register: pqc_tls_apache_pins
+  changed_when: false
+  check_mode: false
+
+- name: Record Apache pinned-curve findings
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'apache', 'type': 'pinned_curve', 'action': 'remove', 'detail': item}] }}"
+  loop: "{{ pqc_tls_apache_pins.stdout_lines | default([]) }}"
+
+- name: Comment out pinned curve lines (classical-only)
+  ansible.builtin.replace:
+    path: "{{ item.split(':')[0] }}"
+    regexp: "^(\\s*)SSLOpenSSLConfCmd\\s+(Curves|Groups)\\s+(.*)$"
+    replace: "\\1# pqc: pinned curve removed — see backup\\n\\1# SSLOpenSSLConfCmd \\2 \\3"
+    backup: true
+  loop: "{{ pqc_tls_apache_pins.stdout_lines | default([]) | select('search', 'Curves|prime256v1|secp|X25519|x25519') | map('regex_replace', '^([^:]+):.*$', '\\1')
+    | unique | list }}"
+  when:
+    - pqc_tls_apache_pins.stdout | default('') | length > 0
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload apache
+
+- name: Write SSLOpenSSLConfCmd Groups drop-in
+  ansible.builtin.template:
+    src: apache-pqc-groups.conf.j2
+    dest: "{{ pqc_tls_apache_dropin_dir }}/00-pqc-groups.conf"
+    mode: "0644"
+    backup: true
+  when:
+    - pqc_tls_capable.apache.capability | default('skip') in ['native', 'oqsprovider']
+    - pqc_tls_profile != 'hybrid' or pqc_tls_apache_pins.stdout | default('') | length > 0
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload apache

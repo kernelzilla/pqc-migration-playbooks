@@ -1,0 +1,143 @@
+---
+# OpenSSL system-wide defaults + oqsprovider wiring.
+# RHEL/SLES: crypto-policies is the managed mechanism — the platform
+# role owns it; we never hand-edit a crypto-policies-managed
+# openssl.cnf. Debian/Ubuntu/BSD: manage system_default_sect Groups.
+
+- name: Detect crypto-policies-managed openssl.cnf
+  ansible.builtin.stat:
+    path: /etc/crypto-policies/back-ends/openssl.config
+  register: pqc_tls_cpol_state
+  changed_when: false
+  check_mode: false
+
+- name: Note managed config — skip raw openssl.cnf edits
+  ansible.builtin.debug:
+    msg: >-
+      openssl.cnf is crypto-policies-managed on this host; group policy
+      is owned by the platform role (update-crypto-policies). Skipping
+      raw openssl.cnf edits.
+  when: pqc_tls_cpol_state.stat.exists | default(false)
+
+- name: Stat candidate openssl.cnf paths
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/ssl/openssl.cnf
+    - /etc/openssl/openssl.cnf
+    - /usr/local/etc/ssl/openssl.cnf
+    - /etc/pki/tls/openssl.cnf
+  register: pqc_tls_cnf_stats
+  changed_when: false
+  check_mode: false
+
+- name: Resolve openssl.cnf path
+  ansible.builtin.set_fact:
+    pqc_tls_openssl_cnf: >-
+      {{ (pqc_tls_cnf_stats.results
+          | selectattr('stat.exists')
+          | map(attribute='stat.path') | list | first)
+         | default('/etc/ssl/openssl.cnf') }}
+
+- name: Wire oqsprovider into openssl.cnf (experimental path)
+  when:
+    - not pqc_tls_cpol_state.stat.exists | default(false)
+    - pqc_tls_oqsprovider | bool
+    - pqc_experimental | bool
+    - not pqc_tls_openssl_ge35 | default(false)
+    - not (pqc_dry_run | bool)
+  block:
+    - name: Ensure oqsprovider module path exists
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /usr/lib/x86_64-linux-gnu/ossl-modules/oqsprovider.so
+        - /usr/lib64/ossl-modules/oqsprovider.so
+        - /usr/local/lib/ossl-modules/oqsprovider.so
+        - /usr/pkg/lib/ossl-modules/oqsprovider.so
+      register: pqc_tls_oqs_mod
+      changed_when: false
+      check_mode: false
+
+    - name: Resolve oqsprovider module location
+      ansible.builtin.set_fact:
+        pqc_tls_oqs_module: >-
+          {{ pqc_tls_oqs_mod.results
+             | selectattr('stat.exists')
+             | map(attribute='stat.path') | first | default('') }}
+
+    - name: Warn when oqsprovider requested but module absent
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: pqc_tls_oqsprovider requested but no oqsprovider.so
+          found under ossl-modules dirs. Build oqsprovider 0.12.0 +
+          liboqs 0.16.0 from source (Debian/Ubuntu have no packages).
+      when: pqc_tls_oqs_module == ''
+
+    - name: Register provider stanza in openssl.cnf
+      ansible.builtin.blockinfile:
+        path: "{{ pqc_tls_openssl_cnf }}"
+        marker: "# {mark} ANSIBLE MANAGED pqc provider_sect"
+        insertbefore: "\\[.*_sect\\]"
+        backup: true
+        block: |
+          # pqc: oqsprovider registration (digest 5). Keep the default
+          # provider activated alongside — oqsprovider depends on it for
+          # hashing/RNG.
+          oqsprovider = oqsprovider_sect
+      when: pqc_tls_oqs_module != ''
+
+    - name: Append oqsprovider sect details
+      ansible.builtin.blockinfile:
+        path: "{{ pqc_tls_openssl_cnf }}"
+        marker: "# {mark} ANSIBLE MANAGED pqc oqsprovider_sect"
+        backup: true
+        block: |
+          [oqsprovider_sect]
+          activate = 1
+          module = {{ pqc_tls_oqs_module }}
+
+          [default_sect]
+          activate = 1
+      when: pqc_tls_oqs_module != ''
+
+- name: Warn/skip Groups pin on OpenSSL <3.0 (no Groups/SSL_CONF group support)
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: OpenSSL {{ pqc_tls_openssl_version }} predates the 3.0
+      `Groups` SSL_CONF option (NetBSD 9 base is 1.1.x) — a Groups pin
+      would be a no-op or a daemon-breaking config error. Skipping;
+      capability requires pkgsrc/oqs provider or OS upgrade.
+  when:
+    - not pqc_tls_cpol_state.stat.exists | default(false)
+    - not (pqc_tls_openssl_version | default('0', true) is version('3.0', '>='))
+    - not (pqc_dry_run | bool)
+
+- name: Manage system_default_sect Groups (non-managed systems)
+  when:
+    - not pqc_tls_cpol_state.stat.exists | default(false)
+    - pqc_tls_openssl_version | default('0', true) is version('3.0', '>=')
+    - not (pqc_dry_run | bool)
+  block:
+    - name: Detect existing Groups pin excluding PQC
+      ansible.builtin.shell: "grep -nE '^\\s*(Groups|groups)\\s*=' {{ pqc_tls_openssl_cnf }} || true"
+      register: pqc_tls_cnf_groups
+      changed_when: false
+      check_mode: false
+
+    - name: Render system_default_sect Groups
+      ansible.builtin.blockinfile:
+        path: "{{ pqc_tls_openssl_cnf }}"
+        marker: "# {mark} ANSIBLE MANAGED pqc system_default_sect"
+        backup: true
+        block: |
+          [system_default_sect]
+          # RFC 10024 hybrid preference; X25519 retained for
+          # ClientHello-fragmentation tolerance (digest 7.2).
+          Groups = {{ pqc_tls_effective_groups | replace(':', ':') }}
+
+    - name: Validate openssl.cnf provider/group config
+      ansible.builtin.command: "openssl list -providers"
+      register: pqc_tls_cnf_validate
+      changed_when: false
+      failed_when: pqc_tls_cnf_validate.rc != 0

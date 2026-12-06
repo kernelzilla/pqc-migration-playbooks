@@ -1,0 +1,24 @@
+---
+# Postfix footgun (digest 7.1): tls_eecdh_auto_curves /
+# tls_eecdh_strong_curve pinning classical curves kills PQC.
+# Clear or scope via tls_config_name per Postfix docs.
+
+- name: Audit Postfix for eecdh curve pins
+  ansible.builtin.shell: "postconf -h tls_eecdh_auto_curves tls_eecdh_strong_curve tls_config_name 2>/dev/null || true"
+  register: pqc_tls_postfix_audit
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Record Postfix pin findings
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'postfix', 'type': 'pinned_curve', 'action': 'clear', 'detail': item}] }}"
+  loop: "{{ pqc_tls_postfix_audit.stdout_lines | default([]) | select('match', '.*\\S.*') | reject('search', '^\\$|^$') | list }}"
+
+- name: Clear tls_eecdh_auto_curves pin
+  ansible.builtin.command: "postconf -e 'tls_eecdh_auto_curves ='"
+  changed_when: true
+  when:
+    - (pqc_tls_postfix_audit.stdout_lines | default([]) | first | default('')) | trim | length > 0
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload postfix

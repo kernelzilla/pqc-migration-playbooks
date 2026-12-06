@@ -1,0 +1,93 @@
+---
+# Restart/reload handlers — every one gated on the daemon's own
+# validator BEFORE the restart, and only when the daemon is whitelisted
+# in pqc_tls_restart_services (default [] = stage-and-report only).
+
+- name: Validate and reload nginx
+  ansible.builtin.command: nginx -t
+  listen: Validate and reload nginx
+  register: pqc_tls_nginx_validate
+  changed_when: false
+  failed_when: pqc_tls_nginx_validate.rc != 0
+  notify: Reload nginx service
+  when: "'nginx' in pqc_tls_restart_services"
+
+- name: Reload nginx service
+  ansible.builtin.service:
+    name: nginx
+    state: reloaded
+  listen: Validate and reload nginx
+  when: "'nginx' in pqc_tls_restart_services"
+
+- name: Validate and reload apache
+  ansible.builtin.command: "sh -c 'apachectl configtest || apache2ctl configtest || httpd -t'"
+  listen: Validate and reload apache
+  register: pqc_tls_apache_validate
+  changed_when: false
+  failed_when: pqc_tls_apache_validate.rc != 0
+  notify: Reload apache service
+  when: "'apache' in pqc_tls_restart_services"
+
+- name: Reload apache service
+  ansible.builtin.service:
+    name: "{{ 'httpd' if ansible_os_family == 'RedHat' else 'apache2' }}"
+    state: reloaded
+  listen: Validate and reload apache
+  when: "'apache' in pqc_tls_restart_services"
+
+- name: Validate and reload haproxy
+  ansible.builtin.command: "haproxy -c -f {{ pqc_tls_haproxy_cfg_path | default('/etc/haproxy/haproxy.cfg') }}"
+  listen: Validate and reload haproxy
+  register: pqc_tls_haproxy_validate
+  changed_when: false
+  failed_when: pqc_tls_haproxy_validate.rc != 0
+  notify: Reload haproxy service
+  when: "'haproxy' in pqc_tls_restart_services"
+
+- name: Reload haproxy service
+  ansible.builtin.service:
+    name: haproxy
+    state: reloaded
+  listen: Validate and reload haproxy
+  when: "'haproxy' in pqc_tls_restart_services"
+
+- name: Validate and reload lighttpd
+  ansible.builtin.command: "lighttpd -t -f /etc/lighttpd/lighttpd.conf"
+  listen: Validate and reload lighttpd
+  register: pqc_tls_lighttpd_validate
+  changed_when: false
+  failed_when: false
+  notify: Reload lighttpd service
+  when: "'lighttpd' in pqc_tls_restart_services"
+
+- name: Reload lighttpd service
+  ansible.builtin.service:
+    name: lighttpd
+    state: reloaded
+  listen: Validate and reload lighttpd
+  when: "'lighttpd' in pqc_tls_restart_services"
+
+- name: Validate and reload postfix
+  ansible.builtin.command: "postfix check"
+  listen: Validate and reload postfix
+  register: pqc_tls_postfix_validate
+  changed_when: false
+  failed_when: false
+  notify: Reload postfix service
+  when: "'postfix' in pqc_tls_restart_services"
+
+- name: Reload postfix service
+  ansible.builtin.service:
+    name: postfix
+    state: reloaded
+  listen: Validate and reload postfix
+  when: "'postfix' in pqc_tls_restart_services"
+
+- name: Rollback openssl.cnf on validation failure
+  ansible.builtin.debug:
+    msg: >-
+      openssl.cnf validation failed. Restore the pre-change backup
+      (each blockinfile/template ran with backup: true — restore the
+      timestamped .bak file alongside the edited file), then re-run
+      `openssl list -providers` to confirm.
+  listen: Rollback openssl.cnf on validation failure

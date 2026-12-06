@@ -1,0 +1,8 @@
+---
+# Register pqc_verify_results.tls + domain facts (rule 12).
+
+- name: Register TLS verification results
+  ansible.builtin.set_fact:
+    pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'tls': {'profile_applied': pqc_tls_profile, 'groups': pqc_tls_effective_groups, 'daemons':
+      pqc_tls_daemons_present | default([]), 'capability': pqc_tls_capable | default({}), 'negotiated': (pqc_tls_findings | default([]) | selectattr('type', 'equalto',
+      'negotiated_group') | list | length), 'pins_removed': (pqc_tls_findings | default([]) | selectattr('type', 'equalto', 'pinned_curve') | list | length)}}) }}"

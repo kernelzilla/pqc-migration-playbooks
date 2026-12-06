@@ -1,0 +1,55 @@
+---
+# Profile resolution. 'pure' drops all classical groups and requires
+# the canonical pqc_pure_ack acknowledgment (shared-context rule 11).
+
+- name: Assert a valid TLS profile
+  ansible.builtin.assert:
+    that:
+      - pqc_tls_profile in ['hybrid', 'pure', 'cnsa2']
+    fail_msg: >-
+      pqc_tls_profile must be one of hybrid|pure|cnsa2, got
+      '{{ pqc_tls_profile }}'.
+
+- name: Resolve effective group list
+  ansible.builtin.set_fact:
+    pqc_tls_effective_groups: >-
+      {{ lookup('vars', 'pqc_tls_groups_' ~ pqc_tls_profile,
+                default=pqc_tls_groups_hybrid) }}
+
+- name: Pure profile gate — refuse without acknowledgment
+  ansible.builtin.fail:
+    msg: >-
+      pqc_tls_profile 'pure' drops ALL classical TLS groups and breaks
+      classical-only clients. Set pqc_pure_ack: true to acknowledge.
+  when:
+    - pqc_tls_profile == 'pure'
+    - not pqc_pure_ack | bool
+
+- name: Warn loudly on pure profile
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: pqc_tls_profile='pure' — only pure-ML-KEM groups will be
+      offered ({{ pqc_tls_effective_groups }}). Classical clients cannot
+      connect. Acknowledged via pqc_pure_ack.
+  when:
+    - pqc_tls_profile == 'pure'
+    - pqc_pure_ack | bool
+  tags: [pure_pqc]
+
+- name: Assert X25519 retained for middlebox tolerance
+  ansible.builtin.assert:
+    that:
+      - "'X25519' in pqc_tls_effective_groups"
+    fail_msg: >-
+      X25519 must remain in the TLS group list for ClientHello-
+      fragmentation / middlebox tolerance (digest 7.2). Remove it only
+      via the 'pure' profile, which drops classical groups by design.
+  when: pqc_tls_profile != 'pure'
+
+- name: Warn when running an NSA-recorded TLS 1.2 exception
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: pqc_tls_allow_tls12=true — this host runs an
+      NSA-recorded TLS 1.2 exception; the CNSA 1.0 floor applies
+      (ECDHE-P384, AES-256-GCM, SHA-384, RSA-3072 min — never P-256).
+  when: pqc_tls_allow_tls12 | bool

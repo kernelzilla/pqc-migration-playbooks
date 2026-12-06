@@ -1,0 +1,16 @@
+---
+# OS matrix — Debian/Ubuntu (digest 6). Shipped OpenSSL versions and
+# the correct mechanism per release.
+pqc_tls_os_matrix:
+  mechanism: native # overridden by detection; informational baseline
+  openssl_shipped:
+    "ubuntu-24.04": "3.0.13"
+    "ubuntu-25.10": "3.5.3"
+    "ubuntu-26.04": "3.5.5"
+    "debian-12": "3.0.2x"
+    "debian-13": "3.5.9"
+    "debian-14": "3.6.5"
+  notes:
+    "ubuntu-24.04": "no native TLS PQC; oqsprovider source build only"
+    "debian-12": "oqsprovider source build; bookworm-backports openssh 1:10.0p1"
+  oqsprovider_module_dir: /usr/lib/x86_64-linux-gnu/ossl-modules

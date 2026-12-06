@@ -1,0 +1,12 @@
+---
+# OS matrix — RHEL/EL family (digest 6). Crypto-policies is THE
+# mechanism; never hand-edit a managed openssl.cnf.
+pqc_tls_os_matrix:
+  mechanism: crypto-policies
+  openssl_shipped:
+    "9": "3.2.x (<=9.6) / 3.5.1 (9.7) / 3.5.x (9.8)"
+    "10": "3.5.x"
+  notes:
+    "9": "<=9.6 sntrup761 subpolicy only; 9.7+ update-crypto-policies --set DEFAULT:PQ"
+    "10": "10.1+ PQC on in ALL policies; NO-PQ disables; TEST-PQ pure"
+  oqsprovider_module_dir: /usr/lib64/ossl-modules

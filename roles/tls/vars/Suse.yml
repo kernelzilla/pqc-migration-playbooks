@@ -1,0 +1,11 @@
+---
+# OS matrix — SLES/openSUSE (digest 6). Fedora-style crypto-policies.
+pqc_tls_os_matrix:
+  mechanism: crypto-policies
+  openssl_shipped:
+    "15": "3.1.4 (SP6) / 3.5.0 via SUSE-RU-2026:4110-1 (SP7)"
+    "16": "3.5.x"
+  notes:
+    "15": "SP7 gains TLS ML-KEM + mlkem768x25519 via crypto-policies update"
+    "16": "PQC default-on; 16.1 adds pure ML-DSA defaults"
+  oqsprovider_module_dir: /usr/lib64/ossl-modules

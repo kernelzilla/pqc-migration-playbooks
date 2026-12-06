@@ -1,0 +1,6 @@
+# Managed by fluxcapacitor.pqc — RFC 10024 hybrid TLS groups.
+# nginx >=1.19.4 required for ssl_conf_command. On OpenSSL 3.5+ the
+# default `ssl_ecdh_curve auto` already negotiates hybrids; this file
+# exists only because a non-default ordering/profile was requested.
+# X25519 is retained for ClientHello-fragmentation tolerance (digest 7.2).
+ssl_conf_command Groups {{ pqc_tls_effective_groups }};

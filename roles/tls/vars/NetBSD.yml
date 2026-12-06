@@ -1,0 +1,11 @@
+---
+# OS matrix — NetBSD (digest 6). pkgsrc provider path.
+pqc_tls_os_matrix:
+  mechanism: native
+  openssl_shipped:
+    "10": "3.0.21"
+    "11": "3.5.7+"
+  notes:
+    "10": "TLS PQC via pkgsrc oqs-provider 0.10.0 (module /usr/pkg/lib/ossl-modules/)"
+    "11": "default-on in base"
+  oqsprovider_module_dir: /usr/pkg/lib/ossl-modules

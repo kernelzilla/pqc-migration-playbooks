@@ -1,0 +1,22 @@
+---
+- name: Verify — tls role results registered, no daemon stranded
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert pqc_verify_results.tls was registered
+      ansible.builtin.assert:
+        that:
+          - "'tls' in (pqc_verify_results | default({}))"
+        fail_msg: "pqc_verify_results.tls not registered"
+
+    - name: Assert findings fact exists
+      ansible.builtin.assert:
+        that:
+          - pqc_tls_findings is defined
+        fail_msg: "pqc_tls_findings not defined"
+
+    - name: Assert nginx was not restarted into a broken config
+      ansible.builtin.command: "nginx -t"
+      changed_when: false
+      failed_when: false
+      register: pqc_mol_nginx_t

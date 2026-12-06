@@ -1,0 +1,24 @@
+---
+# Phase 2 — TLS hybrid PQC conversion (RFC 10024). Serial rollout
+# supported via pqc_batch_size; staged restarts are whitelist-gated in
+# the role (pqc_tls_restart_services, default []).
+
+- name: TLS hybrid PQC conversion
+  hosts: "{{ pqc_tls_hosts | default('all') }}"
+  gather_facts: true
+  serial: "{{ pqc_batch_size | default('30%') }}"
+  max_fail_percentage: "{{ pqc_max_fail_percentage | default(0) }}"
+  tags: [tls]
+  pre_tasks:
+    - name: Prefer inventory facts when present
+      ansible.builtin.debug:
+        msg: >-
+          Using host-provided pqc_inventory_capable where registered;
+          the tls role re-detects linked libraries regardless.
+      tags: [tls, inventory]
+  roles:
+    - role: tls
+      tags: [tls, verify, pure_pqc, cnsa2]
+      when:
+        - pqc_enabled | default(true) | bool
+        - pqc_tls_enabled | default(true) | bool

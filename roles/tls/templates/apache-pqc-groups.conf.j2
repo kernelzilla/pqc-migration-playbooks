@@ -1,0 +1,6 @@
+# Managed by fluxcapacitor.pqc — RFC 10024 hybrid TLS groups.
+# Requires Apache >=2.4.8 with mod_ssl linked against OpenSSL >=3.5
+# (or oqsprovider). The role verified the linked libssl before writing.
+<IfModule mod_ssl.c>
+  SSLOpenSSLConfCmd Groups {{ pqc_tls_effective_groups }}
+</IfModule>

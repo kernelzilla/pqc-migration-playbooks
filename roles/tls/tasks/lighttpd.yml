@@ -1,0 +1,48 @@
+---
+# lighttpd >=1.4.83 includes X25519MLKEM768 in default groups; older
+# builds need ssl.openssl.ssl-conf-cmd. GnuTLS/mbedTLS builds have no
+# PQ path — warn and skip.
+
+- name: Detect lighttpd TLS backend
+  ansible.builtin.set_fact:
+    pqc_tls_lighttpd_backend: >-
+      {{ 'gnutls' if (pqc_tls_capable.lighttpd.linked_libs | default('') | regex_search('gnutls'))
+         else ('mbedtls' if (pqc_tls_capable.lighttpd.linked_libs | default('') | regex_search('mbedtls'))
+         else 'openssl') }}
+    pqc_tls_lighttpd_version: >-
+      {{ (pqc_tls_capable.lighttpd.build_info | default('')
+          | regex_replace('^.*?([0-9]+\.[0-9]+\.[0-9]+).*$', '\1')) }}
+
+- name: Warn on non-OpenSSL lighttpd builds
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: lighttpd links {{ pqc_tls_lighttpd_backend }} — no PQ
+      TLS path exists for this build (digest 5). Skipping.
+  when: pqc_tls_lighttpd_backend != 'openssl'
+
+- name: Assert version and act
+  when: pqc_tls_lighttpd_backend == 'openssl'
+  block:
+    - name: Note >=1.4.83 default coverage
+      ansible.builtin.debug:
+        msg: >-
+          lighttpd {{ pqc_tls_lighttpd_version }} >=1.4.83 already
+          includes X25519MLKEM768 in default groups; only stale pins
+          need removal.
+      when: pqc_tls_lighttpd_version is version('1.4.83', '>=')
+
+    - name: Write ssl-conf-cmd Groups for older builds
+      ansible.builtin.blockinfile:
+        path: "{{ item }}"
+        marker: "# {mark} ANSIBLE MANAGED pqc groups"
+        backup: true
+        block: |
+          ssl.openssl.ssl-conf-cmd = ("Groups" => "{{ pqc_tls_effective_groups }}")
+      loop:
+        - /etc/lighttpd/lighttpd.conf
+        - /usr/local/etc/lighttpd/lighttpd.conf
+      when:
+        - pqc_tls_lighttpd_version is version('1.4.83', '<')
+        - not (pqc_dry_run | bool)
+      ignore_errors: true
+      notify: Validate and reload lighttpd
