@@ -1,0 +1,30 @@
+{% set _f = pqc_inventory_report_findings | default([]) %}
+{% set _bc = {} %}
+{% for k, items in _f | groupby('classification') %}{% set _ = _bc.update({k: items | length}) %}{% endfor %}
+{% set _bp = {} %}
+{% for k, items in _f | groupby('priority') %}{% set _ = _bp.update({k: items | length}) %}{% endfor %}
+{
+  "schema_version": "1.0",
+  "host": {{ ansible_hostname | to_json }},
+  "fqdn": {{ ansible_fqdn | default(ansible_hostname) | to_json }},
+  "generated_at": {{ ansible_date_time.iso8601 | to_json }},
+  "os": {
+    "distribution": {{ ansible_distribution | to_json }},
+    "distribution_version": {{ ansible_distribution_version | to_json }},
+    "distribution_major_version": {{ ansible_distribution_major_version | to_json }},
+    "os_family": {{ ansible_os_family | to_json }},
+    "kernel": {{ ansible_kernel | default('unknown') | to_json }},
+    "fips_enabled": {{ pqc_inv_fips_enabled | default(false) | to_json }}
+  },
+  "context": {
+    "advisory": "NSA CSA PP-26-4956 (Immediate Actions to Push Toward Post-Quantum), action 1",
+    "automated_discovery_mandate": "OMB M-26-15 / ACDI strategy",
+    "deprecation_deadline": "NIST IR 8547: quantum-vulnerable public-key algs deprecated after 2030, disallowed after 2035"
+  },
+  "findings": {{ _f | to_nice_json(indent=4) }},
+  "summary": {
+    "findings_count": {{ _f | length }},
+    "by_classification": {{ _bc | to_nice_json }},
+    "by_priority": {{ _bp | to_nice_json }}
+  }
+}

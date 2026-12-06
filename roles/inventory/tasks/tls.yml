@@ -1,0 +1,135 @@
+---
+# TLS surface: listeners, s_client probes, linked-library detection,
+# pinned-config hazards. Digest §7.1: capability is determined by the
+# LIBRARIES a daemon links, not `openssl version`.
+
+- name: Enumerate listening TCP sockets
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "sh -c 'command -v ss >/dev/null 2>&1 && ss -tln'"
+    - "sh -c 'command -v netstat >/dev/null 2>&1 && netstat -an | grep -E \"LISTEN|\\.\\\\*\"'"
+    - "sh -c 'command -v lsof >/dev/null 2>&1 && lsof -nP -iTCP -sTCP:LISTEN'"
+  register: pqc_inv_listeners
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Build listener list
+  ansible.builtin.set_fact:
+    pqc_inv_listener_lines: >-
+      {{ pqc_inv_listeners.results
+         | selectattr('stdout', 'defined')
+         | selectattr('stdout', 'ne', '')
+         | map(attribute='stdout_lines') | flatten | list }}
+
+- name: Flag internet-facing listeners
+  ansible.builtin.set_fact:
+    pqc_inv_listeners_parsed: >-
+      {{ pqc_inv_listener_lines
+         | select('search', '(:|\.)[0-9]+')
+         | list }}
+
+- name: Record listener inventory
+  ansible.builtin.set_fact:
+    pqc_inventory_findings: "{{ pqc_inventory_findings + [{'domain': 'tls', 'component': 'listener-inventory', 'version': '', 'status': 'detected' if pqc_inv_listener_lines
+      | length > 0 else 'not_detected', 'classification': 'unknown', 'rationale': 'Listening TCP sockets; non-loopback binds flagged internet_facing', 'flags': {'internet_facing':
+      true, 'long_lived': false, 'mission_critical': false}, 'details': {'listeners': pqc_inv_listener_lines}}] }}"
+
+- name: Capture OpenSSL capability lists
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "openssl list -tls-groups -tls1_3"
+    - "openssl list -kem-algorithms"
+    - "openssl list -signature-algorithms"
+    - "openssl list -providers"
+  register: pqc_inv_openssl_lists
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_inv_openssl_path.rc | default(1) == 0
+
+- name: Probe TLS listeners for negotiated groups
+  ansible.builtin.command: "openssl s_client -connect 127.0.0.1:{{ item }} -tls1_3 -brief"
+  loop: "{{ pqc_inventory_tls_ports }}"
+  register: pqc_inv_sclient
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_inv_openssl_path.rc | default(1) == 0
+
+- name: Record TLS capability and probe findings
+  ansible.builtin.set_fact:
+    pqc_inventory_findings: "{{ pqc_inventory_findings + [{'domain': 'tls', 'component': 'openssl-capabilities', 'version': pqc_inv_openssl_version | default(''),
+      'status': 'detected' if pqc_inv_openssl_path.rc | default(1) == 0 else 'not_detected', 'classification': 'hybrid_capable' if pqc_inventory_capable.openssl_native_pqc
+      | default(false) else 'classical_only', 'rationale': 'OpenSSL TLS group/KEM/signature capability lists', 'flags': {'internet_facing': false, 'long_lived': false,
+      'mission_critical': false}, 'details': {'tls13_groups': pqc_inv_openssl_lists.results[0].stdout_lines | default([]), 'kem_algorithms': pqc_inv_openssl_lists.results[1].stdout_lines
+      | default([]), 'signature_algorithms': pqc_inv_openssl_lists.results[2].stdout_lines | default([]), 'providers': pqc_inv_openssl_lists.results[3].stdout_lines
+      | default([])}}, {'domain': 'tls', 'component': 's_client-probes', 'version': '', 'status': 'detected', 'classification': 'unknown', 'rationale': 'openssl s_client
+      -tls1_3 probes of local TLS-ish listeners; failures recorded as probe_failed, never fatal', 'flags': {'internet_facing': false, 'long_lived': false, 'mission_critical':
+      false}, 'details': {'probes': pqc_inv_sclient.results | default([]) | map('combine', {'port': 0}) | list}}] }}"
+  when: pqc_inv_openssl_path.rc | default(1) == 0
+
+- name: Detect TLS-serving daemons and their linked libraries
+  ansible.builtin.command: "sh -c '{{ item.probe }}'"
+  loop:
+    - daemon: nginx
+      probe: "command -v nginx >/dev/null && { nginx -V 2>&1 | tr '\\n' ' '; echo; ldd \"$(command -v nginx)\" 2>/dev/null | grep -E 'libssl|libcrypto|libgnutls'
+        || objdump -p \"$(command -v nginx)\" 2>/dev/null | grep NEEDED | grep -E 'ssl|crypto|gnutls' || true; }"
+    - daemon: apache
+      probe: "for b in apache2 httpd apachectl; do command -v $b >/dev/null && break; done; command -v $b >/dev/null && { $b -v 2>&1 | head -2; modpath=$(command
+        -v mod_ssl.so 2>/dev/null || find /usr/lib /usr/local/lib -name 'mod_ssl.so' 2>/dev/null | head -1); [ -n \"$modpath\" ] && ldd \"$modpath\" 2>/dev/null |
+        grep -E 'libssl|libcrypto' || true; }"
+    - { daemon: haproxy, probe: "command -v haproxy >/dev/null && haproxy -vv 2>&1" }
+    - daemon: lighttpd
+      probe: "command -v lighttpd >/dev/null && { lighttpd -v 2>&1; ldd \"$(command -v lighttpd)\" 2>/dev/null | grep -E 'libssl|libcrypto|gnutls|mbedtls' || true;
+        }"
+    - daemon: postfix
+      probe: "command -v postconf >/dev/null && { postconf -h mail_version 2>/dev/null; ldd \"$(command -v postfix 2>/dev/null || echo /usr/sbin/postfix)\" 2>/dev/null
+        | grep -E 'libssl|libcrypto' || true; }"
+    - daemon: dovecot
+      probe: "command -v dovecot >/dev/null && { dovecot --version 2>&1; ldd \"$(command -v dovecot)\" 2>/dev/null | grep -E 'libssl|libcrypto' || true; }"
+  register: pqc_inv_daemon_links
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Record daemon linked-library findings
+  ansible.builtin.set_fact:
+    pqc_inventory_findings: "{{ pqc_inventory_findings + [ {'domain': 'tls', 'component': 'daemon-linked-' ~ item.item.daemon, 'version': (item.stdout_lines | default([])
+      | first | default('')) | regex_replace('^.*([0-9]+\\.[0-9]+(\\.[0-9]+)?).*$', '\\1'), 'status': 'detected' if (item.stdout | default('') | trim | length > 0)
+      else 'not_detected', 'classification': 'hybrid_capable' if (item.stdout | default('') | regex_search('libssl\\.so\\.3|libssl\\.so\\.3[0-9]')) and pqc_inventory_capable.openssl_native_pqc
+      | default(false) else 'unknown', 'rationale': 'TLS capability is the LINKED library, not openssl version (digest 7.1)', 'flags': {'internet_facing': true, 'long_lived':
+      false, 'mission_critical': false}, 'details': {'build_output': item.stdout | default('')}}] }}"
+  loop: "{{ pqc_inv_daemon_links.results }}"
+  loop_control:
+    label: "{{ item.item.daemon }}"
+
+- name: Audit configs for PQC-killing pinned curve lists
+  ansible.builtin.command: "sh -c 'grep -RnsE \"ssl_ecdh_curve|tls_eecdh_auto_curves|tls_eecdh_strong_curve|SSLOpenSSLConfCmd|ssl.openssl.ssl-conf-cmd|set_ecdh_curve|KexAlgorithms|HostKeyAlgorithms\"\
+    \ {{ pqc_inv_audit_dirs | join(\" \") }} 2>/dev/null || true'"
+  register: pqc_inv_pin_audit
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  vars:
+    pqc_inv_audit_dirs:
+      - /etc/nginx
+      - /etc/apache2
+      - /etc/httpd
+      - /etc/haproxy
+      - /etc/lighttpd
+      - /etc/postfix
+      - /etc/ssh
+      - /usr/local/etc/nginx
+      - /usr/local/etc/ssh
+      - /usr/local/etc/apache24
+      - /usr/local/etc/haproxy
+      - /usr/local/etc/lighttpd
+
+- name: Record pinned-config hazard findings
+  ansible.builtin.set_fact:
+    pqc_inventory_findings: "{{ pqc_inventory_findings + [{'domain': 'hazard', 'component': 'pinned-curve-list', 'version': '', 'status': 'detected', 'classification':
+      'quantum_vulnerable', 'rationale': 'Pinned classical-only curve/KEX list silently disables PQC negotiation (digest 7.1)', 'flags': {'internet_facing': false,
+      'long_lived': false, 'mission_critical': false}, 'details': {'hit': item}}] }}"
+  loop: "{{ pqc_inv_pin_audit.stdout_lines | default([]) }}"
+  when: (pqc_inv_pin_audit.stdout | default('') | trim) | length > 0

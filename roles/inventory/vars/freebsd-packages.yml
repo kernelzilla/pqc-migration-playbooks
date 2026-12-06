@@ -1,0 +1,25 @@
+---
+pqc_inv_crypto_packages:
+  - openssl
+  - openssl-oqsprovider
+  - liboqs
+  - openssh-portable
+  - openssh
+  - gnutls
+  - nss
+  - strongswan
+  - wireguard
+  - wireguard-kmod
+  - openvpn
+  - rosenpass
+  - gnupg
+  - testssl.sh
+  - postfix
+  - dovecot
+  - nginx
+  - apache24
+  - haproxy
+  - lighttpd
+  - FreeBSD-openssl
+  - FreeBSD-openssl-lib
+  - FreeBSD-openssh

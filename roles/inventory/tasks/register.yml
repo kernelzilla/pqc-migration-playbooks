@@ -1,0 +1,14 @@
+---
+# Register verification results + domain facts per shared-context rule 12.
+
+- name: Register inventory verification results
+  ansible.builtin.set_fact:
+    pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({ 'inventory': { 'report_json': pqc_inv_report_dir | default('') ~ '/inventory-' ~ ansible_hostname
+      ~ '-' ~ ansible_date_time.epoch ~ '.json', 'host': ansible_hostname, 'findings_count': pqc_inventory_report_findings | default([]) | length, 'critical_count':
+      (pqc_inventory_report_findings | default([]) | selectattr('priority', 'equalto', 'critical') | list | length) }}) }}"
+
+- name: Domain facts are live
+  ansible.builtin.debug:
+    msg: >-
+      pqc_inventory: {{ (pqc_inventory_report_findings | default([]) | length) }}
+      findings registered; report at {{ pqc_verify_results.inventory.report_json }}

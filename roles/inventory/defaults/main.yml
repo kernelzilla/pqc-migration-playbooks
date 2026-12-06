@@ -1,0 +1,36 @@
+---
+# Canonical cross-cutting variables (shared-context rule 11)
+pqc_enabled: true
+pqc_inventory_enabled: true
+pqc_strict: false
+pqc_dry_run: false
+pqc_experimental: false
+pqc_profile: hybrid
+pqc_pure_ack: false
+pqc_inventory_dir: /var/lib/pqc-inventory
+pqc_report_dir: /var/lib/pqc-reports
+pqc_controller_report_dir: reports/
+pqc_backup_dir: /var/backups/pqc
+
+# Inventory-specific
+# TLS-ish listener ports probed with openssl s_client (requirement 5b)
+pqc_inventory_tls_ports:
+  - 443
+  - 853
+  - 8443
+  - 993
+  - 995
+  - 465
+
+# Extra certificate paths to enumerate, beyond OS trust stores
+pqc_inventory_cert_paths: []
+
+# Per-path cap on certificate scans (safety)
+pqc_inventory_cert_scan_limit: 200
+
+# Operator-supplied service/host patterns that mark findings
+# mission_critical / long_lived (requirement 15)
+pqc_inventory_critical_services: []
+
+# Report file modes
+pqc_inventory_report_mode: "0640"

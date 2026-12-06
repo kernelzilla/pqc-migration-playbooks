@@ -1,0 +1,45 @@
+---
+galaxy_info:
+  role_name: inventory
+  namespace: fluxcapacitor
+  author: flux-capacitor contributors
+  description: >-
+    Read-only cryptographic inventory implementing NSA CSA PP-26-4956
+    action 1: enumerate TLS, IPsec, SSH, PKI, code signing, Wi-Fi, and
+    identity cryptography; flag long-lived, mission-critical, and
+    internet-facing assets first.
+  company: Cognition
+  license: Apache-2.0
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - noble
+        - questing
+        - resolute
+    - name: Debian
+      versions:
+        - bookworm
+        - trixie
+        - forky
+    - name: EL
+      versions:
+        - "9"
+        - "10"
+    - name: SLES
+      versions:
+        - "15"
+        - "16"
+    - name: opensuse
+      versions: ["all"]
+    - name: FreeBSD
+      versions: ["all"]
+    - name: NetBSD
+      versions: ["all"]
+  galaxy_tags:
+    - security
+    - pqc
+    - postquantum
+    - crypto
+    - inventory
+dependencies: []

@@ -1,0 +1,73 @@
+---
+# SSH effective configuration. Effective config comes from `sshd -T`,
+# never from parsing sshd_config (include/fragments make static parsing
+# unreliable). All probes read-only.
+
+- name: Detect whether sshd binds a non-loopback address
+  ansible.builtin.command: "sh -c '(command -v ss >/dev/null && ss -tln) || (command -v netstat >/dev/null && netstat -an) || true'"
+  register: pqc_inv_sshd_listen_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Set sshd internet-facing flag
+  ansible.builtin.set_fact:
+    pqc_inv_sshd_listens_public: >-
+      {{ (pqc_inv_sshd_listen_probe.stdout_lines | default([])
+          | select('search', '(:|\.)22\s|:22\b')
+          | reject('search', '127\.0\.0\.1|::1\.|\[::1\]')
+          | list | length) > 0 }}
+
+- name: Capture sshd effective configuration
+  ansible.builtin.shell: "{{ item }}"
+  loop:
+    - "sh -c 'command -v sshd >/dev/null 2>&1 && sshd -T || /usr/sbin/sshd -T'"
+    - "sh -c '(command -v sshd >/dev/null 2>&1 && sshd -T -C user=root,host={{ ansible_hostname }},addr=127.0.0.1) || true'"
+    - "sh -c 'command -v ssh >/dev/null && ssh -Q kex'"
+    - "sh -c 'command -v ssh >/dev/null && ssh -Q key'"
+  register: pqc_inv_ssh_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Enumerate deployed host-key files
+  ansible.builtin.find:
+    paths: "{{ item }}"
+    patterns: "ssh_host_*"
+    file_type: file
+  loop:
+    - /etc/ssh
+    - /usr/local/etc/ssh
+    - /usr/pkg/etc/ssh
+  register: pqc_inv_hostkeys
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  ignore_errors: true
+
+- name: Parse effective sshd values
+  ansible.builtin.set_fact:
+    pqc_inv_sshd_T: "{{ pqc_inv_ssh_probe.results[0].stdout_lines | default([]) }}"
+    pqc_inv_ssh_q_kex: "{{ pqc_inv_ssh_probe.results[2].stdout_lines | default([]) }}"
+    pqc_inv_hostkey_files: "{{ pqc_inv_hostkeys.results | selectattr('files', 'defined') | map(attribute='files') | flatten | map(attribute='path') | list }}"
+
+- name: Record SSH findings
+  ansible.builtin.set_fact:
+    pqc_inventory_findings: "{{ pqc_inventory_findings + [{'domain': 'ssh', 'component': 'sshd-effective-config', 'version': pqc_inv_openssh_version | default(''),
+      'status': 'detected' if pqc_inv_sshd_T | length > 0 else 'not_detected', 'classification': 'hybrid_capable' if (pqc_inv_sshd_T | select('search', 'kexalgorithms')
+      | join(' ') | regex_search('mlkem768x25519-sha256|sntrup')) else 'classical_only', 'rationale': 'Effective sshd KEX preference from sshd -T',
+      'flags': {'internet_facing': pqc_inv_sshd_listens_public | default(true), 'long_lived': true, 'mission_critical': pqc_inv_sshd_listens_public | default(true)},
+      'details': {'kexalgorithms': (pqc_inv_sshd_T | select('search', '^kexalgorithms') | first | default('')) | regex_replace('^kexalgorithms\\s+', ''), 'hostkeyalgorithms':
+      (pqc_inv_sshd_T | select('search', '^hostkeyalgorithms') | first | default('')) | regex_replace('^hostkeyalgorithms\\s+', ''), 'pubkeyacceptedalgorithms': (pqc_inv_sshd_T
+      | select('search', '^pubkeyacceptedalgorithms') | first | default('')) | regex_replace('^pubkeyacceptedalgorithms\\s+', ''), 'ciphers': (pqc_inv_sshd_T | select('search',
+      '^ciphers') | first | default('')) | regex_replace('^ciphers\\s+', ''), 'macs': (pqc_inv_sshd_T | select('search', '^macs') | first | default('')) | regex_replace('^macs\\\
+      s+', ''), 'hostkey_files': pqc_inv_hostkey_files, 'supported_kex': pqc_inv_ssh_q_kex}}] }}"
+
+- name: Flag standalone Ed25519 host keys for rotation
+  ansible.builtin.set_fact:
+    pqc_inventory_findings: "{{ pqc_inventory_findings + [{'domain': 'ssh', 'component': 'hostkey-ed25519', 'version': '', 'status': 'detected', 'classification':
+      'quantum_vulnerable', 'rationale': 'Standalone Ed25519 host key is hard-deprecated (NIST IR 8547 covers EdDSA at every size); flag for rotation to ecdsa-sha2-nistp384.
+      Never deleted — host-key rotation changes host identity. Sole exception: composite ssh-mldsa44-ed25519.', 'flags': {'internet_facing': true, 'long_lived': true,
+      'mission_critical': false}, 'details': {'key_file': item}}] }}"
+  loop: "{{ pqc_inv_hostkey_files | select('match', '.*ssh_host_ed25519_key$') | list }}"
+  when: pqc_inv_hostkey_files | length > 0

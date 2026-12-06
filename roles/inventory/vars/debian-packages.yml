@@ -1,0 +1,25 @@
+---
+pqc_inv_crypto_packages:
+  - openssl
+  - openssh-server
+  - openssh-client
+  - libssl3
+  - libssl3t64
+  - gnutls-bin
+  - libgnutls30
+  - libnss3
+  - strongswan
+  - strongswan-swanctl
+  - libreswan
+  - wireguard
+  - wireguard-tools
+  - openvpn
+  - gnupg
+  - sequoia-sq
+  - testssl.sh
+  - postfix
+  - dovecot-core
+  - nginx
+  - apache2
+  - haproxy
+  - lighttpd

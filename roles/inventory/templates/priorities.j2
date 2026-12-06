@@ -1,0 +1,33 @@
+[
+{% for f in pqc_inventory_findings | default([]) %}
+{%   set flags = f.flags | default({}) %}
+{%   set mc = flags.mission_critical | default(false) %}
+{%   for pat in pqc_inventory_critical_services | default([]) %}
+{%     if (f.component | default('')) is match(pat) or
+          (f.details | default({}) | string) is match(pat) %}
+{%       set mc = true %}
+{%     endif %}
+{%   endfor %}
+{%   set qv = f.classification == 'quantum_vulnerable' %}
+{%   set inf = flags.internet_facing | default(false) %}
+{%   set ll = flags.long_lived | default(false) %}
+{%   set pri = 'critical' if (qv and inf and (ll or mc)) else
+              ('high' if (qv and inf) else
+              ('medium' if qv else 'low')) %}
+  {
+    "domain": {{ f.domain | default('unknown') | to_json }},
+    "component": {{ f.component | default('') | to_json }},
+    "version": {{ f.version | default('') | string | to_json }},
+    "status": {{ f.status | default('detected') | to_json }},
+    "classification": {{ f.classification | default('unknown') | to_json }},
+    "rationale": {{ f.rationale | default('') | to_json }},
+    "flags": {
+      "internet_facing": {{ inf | to_json }},
+      "long_lived": {{ ll | to_json }},
+      "mission_critical": {{ mc | to_json }}
+    },
+    "priority": {{ pri | to_json }},
+    "details": {{ f.details | default({}) | to_json }}
+  }{{ "," if not loop.last }}
+{% endfor %}
+]

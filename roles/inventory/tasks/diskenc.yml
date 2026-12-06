@@ -1,0 +1,27 @@
+---
+# Disk encryption: symmetric-only => symmetric_safe, never a gap.
+# Detection only — volumes are never opened, tested, or modified.
+
+- name: Probe disk-encryption surfaces
+  ansible.builtin.command: "sh -c '{{ item.probe }}'"
+  loop:
+    - name: luks
+      probe: "command -v cryptsetup >/dev/null && cryptsetup --version | head -1; command -v lsblk >/dev/null && lsblk -o NAME,TYPE,FSTYPE 2>/dev/null | grep -i crypt
+        | head -10"
+    - { name: geli, probe: "command -v geli >/dev/null && geli status 2>&1 | head -10" }
+    - { name: zfs, probe: "command -v zfs >/dev/null && zfs get -H -o name,value encryption 2>/dev/null | grep -v 'off$' | head -10" }
+    - { name: netbsd_cgd, probe: "command -v cgdconfig >/dev/null && ls /etc/cgd 2>/dev/null" }
+  register: pqc_inv_diskenc
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Record disk-encryption findings
+  ansible.builtin.set_fact:
+    pqc_inventory_findings: "{{ pqc_inventory_findings + [{'domain': 'diskenc', 'component': item.item.name, 'version': '', 'status': 'detected' if (item.stdout |
+      default('') | trim | length > 0) else 'not_detected', 'classification': 'symmetric_safe', 'rationale': 'Disk encryption is symmetric-only (AES-256 ~128-bit
+      post-Grover); no PQ migration needed (digest 7.8)', 'flags': {'internet_facing': false, 'long_lived': true, 'mission_critical': false}, 'details': {'output':
+      item.stdout | default('')}}] }}"
+  loop: "{{ pqc_inv_diskenc.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"

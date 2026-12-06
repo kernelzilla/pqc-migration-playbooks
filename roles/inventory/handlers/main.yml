@@ -1,0 +1,8 @@
+---
+# The inventory role is strictly read-only. Handlers exist only for
+# artifact-rotation no-ops; this role must never restart anything.
+
+- name: Rotate inventory artifacts (no-op)
+  ansible.builtin.debug:
+    msg: "Inventory artifact rotation is a no-op; nothing to restart."
+  listen: Rotate inventory artifacts

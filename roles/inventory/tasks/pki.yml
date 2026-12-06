@@ -1,0 +1,57 @@
+---
+# PKI / certificates: OS trust stores + operator paths; per-cert
+# subject/issuer/signature-alg/key/notAfter via openssl x509.
+# Scan cap pqc_inventory_cert_scan_limit applies per path.
+
+- name: Identify trust-store directories present
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/ssl/certs
+    - /etc/pki/tls/certs
+    - /usr/local/share/certs
+    - /etc/openssl/certs
+  register: pqc_inv_trustdirs
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Enumerate certs in trust stores and operator paths (capped)
+  ansible.builtin.find:
+    paths: "{{ item }}"
+    patterns: "*.pem,*.crt,*.cer"
+    file_type: any
+  loop: "{{ (pqc_inv_trustdirs.results | selectattr('stat.exists') | map(attribute='stat.path') | list) + pqc_inventory_cert_paths }}"
+  register: pqc_inv_certfind
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  ignore_errors: true
+
+- name: Flatten discovered cert paths with cap
+  ansible.builtin.set_fact:
+    pqc_inv_cert_paths: "{{ (pqc_inv_certfind.results | selectattr('files', 'defined') | map(attribute='files') | flatten | map(attribute='path') | list)[: pqc_inventory_cert_scan_limit
+      | int] }}"
+
+- name: Inspect each certificate
+  ansible.builtin.command: "openssl x509 -in {{ item }} -noout -subject -issuer -text"
+  loop: "{{ pqc_inv_cert_paths }}"
+  register: pqc_inv_certs
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_inv_openssl_path.rc | default(1) == 0
+
+- name: Record certificate findings
+  ansible.builtin.set_fact:
+    pqc_inventory_findings: "{{ pqc_inventory_findings + [{'domain': 'pki', 'component': 'cert', 'version': '', 'status': 'detected', 'classification': 'quantum_vulnerable'
+      if (item.stdout | default('') | regex_search('sha256WithRSA|sha1WithRSA|ecdsa-with-SHA|ED25519|ed25519|RSASSA')) else ('pqc_native' if (item.stdout | default('')
+      | regex_search('mldsa|ML-DSA|slhdsa|SLH-DSA|mldsa[0-9]|_mldsa')) else 'unknown'), 'rationale': 'X.509 signature algorithm classification (NIST IR 8547: RSA/ECDSA/EdDSA
+      quantum-vulnerable at every size)', 'flags': {'internet_facing': false, 'long_lived': (item.stdout | default('') | regex_search('notAfter\\s*=\\s*\\w+\\s+\\\
+      d+.*(20[3-9][0-9]|204[0-9])')) | bool, 'mission_critical': false}, 'details': {'path': item.item, 'subject': (item.stdout_lines | default([]) | select('search',
+      'subject=') | first | default('')), 'issuer': (item.stdout_lines | default([]) | select('search', 'issuer=') | first | default('')), 'signature_algorithm':
+      (item.stdout_lines | default([]) | select('search', 'Signature Algorithm') | first | default('')) | trim, 'not_after': (item.stdout | default('') | regex_search('notAfter\\\
+      s*=.*')) | default('')}}] }}"
+  loop: "{{ pqc_inv_certs.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item }}"

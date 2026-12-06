@@ -1,0 +1,45 @@
+---
+# Report assembly: apply mission_critical patterns, compute per-finding
+# priority, write JSON + Markdown artifacts (or tmpdir under dry run).
+
+- name: Create report tmpdir for dry-run/check mode
+  ansible.builtin.tempfile:
+    state: directory
+  register: pqc_inv_tmpdir
+  changed_when: false
+  check_mode: false
+  when: pqc_dry_run | bool or ansible_check_mode | bool
+
+- name: Determine report output directory
+  ansible.builtin.set_fact:
+    pqc_inv_report_dir: >-
+      {{ pqc_inv_tmpdir.path if (pqc_dry_run | bool or ansible_check_mode | bool)
+         else pqc_inventory_dir }}
+
+- name: Compute prioritized findings (critical-service matches + priority)
+  ansible.builtin.set_fact:
+    pqc_inventory_report_findings: >-
+      {{ lookup('ansible.builtin.template', 'priorities.j2') | from_json }}
+
+- name: Ensure report directory exists
+  ansible.builtin.file:
+    path: "{{ pqc_inv_report_dir }}"
+    state: directory
+    mode: "0750"
+  when: not (pqc_dry_run | bool or ansible_check_mode | bool)
+
+- name: Render JSON inventory report
+  ansible.builtin.template:
+    src: inventory.json.j2
+    dest: "{{ pqc_inv_report_dir }}/inventory-{{ ansible_hostname }}-{{ pqc_inv_ts }}.json"
+    mode: "{{ pqc_inventory_report_mode }}"
+  vars:
+    pqc_inv_ts: "{{ ansible_date_time.epoch }}"
+
+- name: Render Markdown inventory summary
+  ansible.builtin.template:
+    src: inventory.md.j2
+    dest: "{{ pqc_inv_report_dir }}/inventory-{{ ansible_hostname }}-{{ pqc_inv_ts }}.md"
+    mode: "{{ pqc_inventory_report_mode }}"
+  vars:
+    pqc_inv_ts: "{{ ansible_date_time.epoch }}"

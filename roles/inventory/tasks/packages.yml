@@ -1,0 +1,26 @@
+---
+# Package inventory: query the OS package manager for a defined crypto
+# package list (vars/ map per os_family). package_facts covers
+# apt/rpm/zypper/pkgng/pkg_info.
+
+- name: Include per-OS package name map
+  ansible.builtin.include_vars:
+    file: "{{ lookup('ansible.builtin.first_found', {'files': [pqc_inv_pkgmap], 'paths': ['vars']}) }}"
+  vars:
+    pqc_inv_pkgmap: >-
+      {{ ansible_os_family | lower | replace(' ', '') ~ '-packages.yml' }}
+  ignore_errors: true
+
+- name: Record crypto package findings
+  ansible.builtin.set_fact:
+    pqc_inventory_findings: "{{ pqc_inventory_findings + [{'domain': 'package', 'component': item, 'version': (ansible_facts.packages[item] | default([{}]) | map(attribute='version')
+      | first | default('')), 'status': 'detected' if item in ansible_facts.packages else 'not_detected', 'classification': 'unknown', 'rationale': 'Crypto-relevant
+      package present per OS package manager', 'flags': {'internet_facing': false, 'long_lived': false, 'mission_critical': false}, 'details': {'source': pqc_inv_pkg_source
+      | default('package_manager')}}] }}"
+  loop: "{{ pqc_inv_crypto_packages | default(['openssl', 'openssh-server', 'openssh-client', 'libssl3', 'libssl3t64', 'gnutls-bin', 'libgnutls30', 'libnss3', 'strongswan',
+    'libreswan', 'wireguard', 'wireguard-tools', 'openvpn', 'oqsprovider', 'liboqs', 'openssl-oqsprovider', 'oqs-provider', 'openssh-portable', 'openssh', 'gnupg',
+    'sequoia-sq', 'testssl.sh']) }}"
+  vars:
+    pqc_inv_pkg_source: >-
+      {{ 'base' if ansible_os_family in ['FreeBSD', 'NetBSD'] and
+          item in ['openssl', 'openssh'] else 'package_manager' }}

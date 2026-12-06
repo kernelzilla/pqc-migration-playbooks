@@ -1,0 +1,35 @@
+---
+# IPsec / VPN surface: strongSwan, libreswan, WireGuard, Rosenpass,
+# OpenVPN, kernel XFRM state, NetBSD racoon.
+
+- name: Probe IPsec/VPN daemon surface
+  ansible.builtin.command: "sh -c '{{ item.probe }}'"
+  loop:
+    - name: strongswan_cfg
+      probe: "for f in /etc/swanctl/swanctl.conf /etc/ipsec.conf /etc/strongswan.conf /usr/local/etc/swanctl/swanctl.conf; do [ -f $f ] && echo \"CFG:$f\"; done;
+        command -v swanctl >/dev/null && swanctl --list-sas 2>/dev/null | head -20"
+    - name: libreswan_status
+      probe: "command -v ipsec >/dev/null && { ipsec --version 2>&1 | head -1; ipsec whack --status 2>&1 | head -20 || ipsec status 2>&1 | head -20; }"
+    - name: wireguard
+      probe: "command -v wg >/dev/null && wg show 2>&1 | head -20; command -v kldstat >/dev/null && kldstat | grep -i if_wg; lsmod 2>/dev/null | grep -i wireguard"
+    - name: xfrm_state
+      probe: "command -v ip >/dev/null && ip xfrm state 2>/dev/null | head -10; command -v setkey >/dev/null && setkey -DP 2>/dev/null | head -10"
+    - { name: openvpn, probe: "command -v openvpn >/dev/null && openvpn --version 2>&1 | head -2" }
+    - name: rosenpass_svc
+      probe: "command -v rp >/dev/null && echo rp-binary-present; [ -f /etc/rosenpass/config.toml ] && echo rosenpass-config-present"
+  register: pqc_inv_ipsec
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Record IPsec/VPN findings
+  ansible.builtin.set_fact:
+    pqc_inventory_findings: "{{ pqc_inventory_findings + [{'domain': 'ipsec', 'component': item.item.name, 'version': '', 'status': 'detected' if (item.stdout | default('')
+      | trim | length > 0) else 'not_detected', 'classification': 'unknown', 'rationale': {'strongswan_cfg': 'strongSwan config/state; RFC 9370 ML-KEM needs >=6.0.0',
+      'libreswan_status': 'libreswan state; IKEv2 ML-KEM needs >=5.4 + NSS >=3.118.1', 'wireguard': 'WireGuard Noise IK is classical; Rosenpass PSK is the PQ mitigation',
+      'xfrm_state': 'Kernel IPsec (XFRM/pf_key) SAs and policies in force', 'openvpn': 'OpenVPN inherits TLS-layer PQC from its linked OpenSSL', 'rosenpass_svc':
+      'Rosenpass daemon presence (PQ handshake for WireGuard PSK)'}[item.item.name], 'flags': {'internet_facing': true, 'long_lived': true, 'mission_critical': false},
+      'details': {'output': item.stdout | default('')}}] }}"
+  loop: "{{ pqc_inv_ipsec.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"

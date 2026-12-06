@@ -1,0 +1,19 @@
+---
+pqc_inv_crypto_packages:
+  - openssl
+  - oqs-provider
+  - liboqs
+  - openssh
+  - gnutls
+  - nss
+  - strongswan
+  - wireguard
+  - openvpn
+  - gnupg2
+  - nginx
+  - apache
+  - haproxy
+  - lighttpd
+  - postfix
+  - dovecot
+  - ipsec-tools

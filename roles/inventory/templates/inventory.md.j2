@@ -1,0 +1,24 @@
+# Cryptographic inventory — {{ ansible_hostname }}
+
+Generated: {{ ansible_date_time.iso8601 }}
+OS: {{ ansible_distribution }} {{ ansible_distribution_version }} ({{ ansible_os_family }})
+Kernel: {{ ansible_kernel | default('unknown') }}  FIPS: {{ pqc_inv_fips_enabled | default(false) }}
+
+Per NSA CSA PP-26-4956 action 1 — flagged long-lived / mission-critical /
+internet-facing first.
+
+## CBOM-style summary
+
+| # | Domain | Component | Version | Classification | Priority | Flags | Rationale |
+|---|--------|-----------|---------|---------------|----------|-------|-----------|
+{% for f in pqc_inventory_report_findings | default([])
+     | sort(attribute='priority', reverse=True) %}
+| {{ loop.index }} | {{ f.domain }} | {{ f.component }} | {{ f.version | default('') }} | {{ f.classification }} | {{ f.priority }} | {% if f.flags.internet_facing %}inet{% endif %} {% if f.flags.long_lived %}long-lived{% endif %} {% if f.flags.mission_critical %}crit{% endif %} | {{ f.rationale | truncate(80) }} |
+{% endfor %}
+
+## Counts
+
+- Findings: {{ pqc_inventory_report_findings | default([]) | length }}
+{% for grp, items in (pqc_inventory_report_findings | default([]) | groupby('classification')) %}
+- {{ grp }}: {{ items | length }}
+{% endfor %}

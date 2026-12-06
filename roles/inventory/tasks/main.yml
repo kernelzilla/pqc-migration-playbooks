@@ -1,0 +1,54 @@
+---
+# inventory role — read-only cryptographic enumeration (NSA CSA
+# PP-26-4956 action 1). Writes ONLY report artifacts under
+# pqc_inventory_dir; never installs, restarts, or edits.
+
+- name: Initialize inventory state
+  ansible.builtin.set_fact:
+    pqc_inventory_findings: []
+    pqc_inventory_capable: {}
+
+- name: Cryptographic inventory collection
+  when:
+    - pqc_enabled | bool
+    - pqc_inventory_enabled | bool
+  block:
+    - name: Gather component versions
+      ansible.builtin.include_tasks: versions.yml
+      tags: [inventory]
+
+    - name: Enumerate effective SSH configuration
+      ansible.builtin.include_tasks: ssh.yml
+      tags: [inventory, ssh]
+
+    - name: Enumerate TLS listeners and capabilities
+      ansible.builtin.include_tasks: tls.yml
+      tags: [inventory, tls]
+
+    - name: Enumerate IPsec/VPN surface
+      ansible.builtin.include_tasks: ipsec.yml
+      tags: [inventory, vpn]
+
+    - name: Enumerate PKI / certificates
+      ansible.builtin.include_tasks: pki.yml
+      tags: [inventory, pki]
+
+    - name: Enumerate crypto packages
+      ansible.builtin.include_tasks: packages.yml
+      tags: [inventory]
+
+    - name: Classify disk encryption
+      ansible.builtin.include_tasks: diskenc.yml
+      tags: [inventory]
+
+    - name: Enumerate Wi-Fi / identity crypto (best-effort)
+      ansible.builtin.include_tasks: identity.yml
+      tags: [inventory]
+
+    - name: Write inventory reports
+      ansible.builtin.include_tasks: report.yml
+      tags: [inventory]
+
+    - name: Register inventory verification results
+      ansible.builtin.include_tasks: register.yml
+      tags: [inventory]

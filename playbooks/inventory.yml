@@ -1,0 +1,25 @@
+---
+# Phase 1 — read-only cryptographic inventory (NSA CSA PP-26-4956, step 1).
+# Zero mutations on targets: only report artifacts under pqc_inventory_dir,
+# plus fetched copies on the controller.
+
+- name: Cryptographic inventory
+  hosts: "{{ pqc_inventory_hosts | default('all') }}"
+  gather_facts: true
+  tags: [inventory]
+  roles:
+    - role: inventory
+      tags: [inventory]
+      when:
+        - pqc_enabled | default(true) | bool
+        - pqc_inventory_enabled | default(true) | bool
+
+  post_tasks:
+    - name: Fetch inventory reports to controller
+      ansible.builtin.fetch:
+        src: "{{ pqc_inventory_dir | default('/var/lib/pqc-inventory') }}/inventory-{{ ansible_hostname }}-*.json"
+        dest: "{{ pqc_controller_report_dir | default('reports/') }}/inventory/"
+        flat: true
+        fail_on_missing: false
+      when: not (pqc_dry_run | default(false) | bool or ansible_check_mode | bool)
+      tags: [inventory]

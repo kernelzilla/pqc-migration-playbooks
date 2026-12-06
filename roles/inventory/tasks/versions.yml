@@ -1,0 +1,159 @@
+---
+# Component version detection. Probes are read-only (changed_when:
+# false) and run even in check mode (check_mode: false). A missing
+# component records status "not_detected"; it never fails the run
+# unless pqc_strict and the component is core (openssl).
+
+- name: Gather package facts for crypto package inventory
+  ansible.builtin.package_facts:
+    manager: auto
+  check_mode: false
+
+- name: Record kernel release and FIPS mode flag
+  ansible.builtin.set_fact:
+    pqc_inv_kernel_release: "{{ ansible_kernel | default('unknown') }}"
+    pqc_inv_fips_enabled: >-
+      {{ (lookup('ansible.builtin.file',
+                '/proc/sys/crypto/fips_enabled',
+                errors='ignore') | default('0') | trim) == '1' }}
+
+- name: Detect openssl binary location
+  ansible.builtin.command: "sh -c 'command -v openssl'"
+  register: pqc_inv_openssl_path
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Probe OpenSSL/LibreSSL version
+  ansible.builtin.command: "{{ pqc_inv_openssl_path.stdout | trim }} version -a"
+  register: pqc_inv_openssl_ver
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_inv_openssl_path.rc == 0
+
+- name: Fail on missing core tool openssl in strict mode
+  ansible.builtin.fail:
+    msg: >-
+      pqc_strict: core crypto tool 'openssl' not found on
+      {{ inventory_hostname }}.
+  when:
+    - pqc_strict | bool
+    - pqc_inv_openssl_path.rc != 0
+
+- name: Warn on missing openssl
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: openssl not found; TLS inventory will be partial.
+  when: pqc_inv_openssl_path.rc != 0
+
+- name: Probe OpenSSH client version
+  ansible.builtin.command: "sh -c 'command -v ssh >/dev/null && ssh -V'"
+  register: pqc_inv_ssh_ver
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Probe sshd presence
+  ansible.builtin.command: "sh -c 'command -v sshd || command -v /usr/sbin/sshd'"
+  register: pqc_inv_sshd_path
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Probe remaining crypto component versions
+  ansible.builtin.command: "sh -c '{{ item.probe }}'"
+  loop:
+    - name: gnutls
+      probe: "(command -v gnutls-cli >/dev/null && gnutls-cli --version | head -1) || (command -v rpm >/dev/null && rpm -q --qf '%{VERSION}' gnutls 2>/dev/null | grep -E '^[0-9]') || (command -v dpkg-query >/dev/null && dpkg-query -W -f='${Version}' libgnutls30 2>/dev/null | grep -E '^[0-9]') || true"
+    - name: nss
+      probe: "(command -v certutil >/dev/null && certutil -H 2>&1 | head -1) || (command -v rpm >/dev/null && rpm -q --qf '%{VERSION}' nss 2>/dev/null | grep -E '^[0-9]') || (command -v dpkg-query >/dev/null && dpkg-query -W -f='${Version}' libnss3 2>/dev/null | grep -E '^[0-9]') || true"
+    - name: strongswan
+      probe: "command -v swanctl >/dev/null && swanctl --version | head -1; command -v ipsec >/dev/null && ipsec --version | head -1"
+    - name: libreswan
+      probe: "command -v ipsec >/dev/null && ipsec --version | head -1"
+    - name: wireguard
+      probe: "command -v wg >/dev/null && wg --version | head -1"
+    - name: rosenpass
+      probe: "command -v rp >/dev/null && rp --version 2>&1 | head -1; command -v rosenpass >/dev/null && rosenpass --version 2>&1 | head -1"
+    - name: gnupg
+      probe: "command -v gpg >/dev/null && gpg --version | head -1"
+    - name: sequoia_sq
+      probe: "command -v sq >/dev/null && sq --version | head -1"
+    - name: oqsprovider
+      probe: "command -v openssl >/dev/null && openssl list -providers 2>/dev/null"
+    - name: java
+      probe: "command -v java >/dev/null && java -version 2>&1 | head -1"
+    - name: go
+      probe: "command -v go >/dev/null && go version"
+    - name: python_ssl
+      probe: "command -v python3 >/dev/null && python3 -c 'import ssl,sys; print(sys.version.split()[0], ssl.OPENSSL_VERSION)'"
+    - name: rpmsign
+      probe: "command -v rpmsign >/dev/null && rpmsign --version 2>&1 | head -1; command -v rpm >/dev/null && rpm --version"
+    - name: racoon
+      probe: "command -v racoon >/dev/null && echo racoon-present; test -x /usr/sbin/racoon && echo racoon-present"
+  register: pqc_inv_probes
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Extract OpenSSL version string
+  ansible.builtin.set_fact:
+    pqc_inv_openssl_version: >-
+      {{ (pqc_inv_openssl_ver.stdout_lines | default([]) | first | default(''))
+         | regex_replace('^(OpenSSL|LibreSSL)\s+([0-9]+\.[0-9]+(\.[0-9]+)?[a-z]?)\s.*$', '\2') }}
+    pqc_inv_openssl_is_libressl: >-
+      {{ 'LibreSSL' in (pqc_inv_openssl_ver.stdout_lines | default([]) | first | default('')) }}
+
+- name: Extract OpenSSH version string
+  ansible.builtin.set_fact:
+    pqc_inv_openssh_version: >-
+      {{ (pqc_inv_ssh_ver.stderr | default('') ~ pqc_inv_ssh_ver.stdout | default(''))
+         | regex_replace('^.*OpenSSH_?([0-9]+\.[0-9]+).*$', '\1') }}
+
+- name: Compute component capability booleans
+  ansible.builtin.set_fact:
+    pqc_inventory_capable:
+      openssl_native_pqc: >-
+        {{ pqc_inv_openssl_version is version('3.5', '>=')
+           and not pqc_inv_openssl_is_libressl }}
+      openssl_provider_capable: >-
+        {{ pqc_inv_openssl_version is version('3.0', '>=')
+           and not pqc_inv_openssl_is_libressl }}
+      openssh_mlkem: "{{ pqc_inv_openssh_version is version('9.9', '>=') }}"
+      openssh_sntrup761: "{{ pqc_inv_openssh_version is version('8.0', '>=') }}"
+      oqsprovider_present: >-
+        {{ 'oqsprovider' in (pqc_inv_probes.results
+           | selectattr('item.name', 'equalto', 'oqsprovider')
+           | map(attribute='stdout') | first | default('')) }}
+      fips_mode: "{{ pqc_inv_fips_enabled }}"
+
+- name: Record probed component findings (gnutls/nss/ipsec/vpn/misc)
+  ansible.builtin.set_fact:
+    pqc_inventory_findings: "{{ pqc_inventory_findings + [{'domain': 'package', 'component': item.item.name, 'version': (item.stdout_lines | default(item.stderr_lines
+      | default([])) | first | default('')) | trim, 'status': 'detected' if (item.stdout | default('') | trim | length > 0) else 'not_detected', 'classification':
+      'unknown' if item.item.name in ['java', 'go', 'nss', 'wireguard'] else ('quantum_vulnerable' if item.item.name == 'racoon' else 'classical_only'), 'rationale':
+      {'gnutls': 'GnuTLS PQC requires >=3.8.10 built with leancrypto; distribution builds typically lack leancrypto', 'nss': 'NSS >=3.118.1 required for libreswan IKEv2
+      ML-KEM', 'strongswan': 'RFC 9370 multi-KE requires strongSwan >=6.0.0 with ml/Botan/wolfSSL/AWS-LC/OpenSSL-3.5 backend', 'libreswan': 'IKEv2 ML-KEM requires
+      libreswan >=5.4 + NSS >=3.118.1', 'wireguard': 'Fixed-classical Noise IK; PQ mitigation is Rosenpass rotating PresharedKey', 'rosenpass': 'PQ handshake feeding
+      WireGuard PresharedKey; requires 2 UDP ports', 'gnupg': 'GnuPG 2.5 has composite ML-KEM encryption keys via LibrePGP; no ML-DSA signing', 'sequoia_sq': 'sq
+      supports mldsa87 OpenPGP keys (RHEL 10.1 rpmsign tech preview)', 'oqsprovider': 'oqsprovider 0.12.0+liboqs 0.16.0: hybrid groups + composite certs on OpenSSL
+      >=3.0', 'java': 'JEP 527 hybrids arrive in JDK 27', 'go': 'Go 1.24 negotiates X25519MLKEM768 by default', 'python_ssl': 'Python inherits linked OpenSSL; set_ecdh_curve()
+      pinning is a known PQC-killer', 'rpmsign': 'RPM 6.0 adds RPMv6 multisig + OpenPGP v6/PQC keys', 'racoon': 'NetBSD base racoon is abandoned IKEv1 (upstream dead
+      since 2014) — containment/replacement only'}[item.item.name] | default(''), 'flags': {'internet_facing': false, 'long_lived': false, 'mission_critical': false},
+      'details': {'rc': item.rc}}] }}"
+  loop: "{{ pqc_inv_probes.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Record component version findings
+  ansible.builtin.set_fact:
+    pqc_inventory_findings: "{{ pqc_inventory_findings + [{'domain': 'package', 'component': 'openssl', 'version': pqc_inv_openssl_version, 'status': 'detected' if
+      pqc_inv_openssl_path.rc == 0 else 'not_detected', 'classification': 'hybrid_capable' if pqc_inventory_capable.openssl_native_pqc else ('classical_only' if pqc_inventory_capable.openssl_provider_capable
+      else 'unknown'), 'rationale': ('OpenSSL >=3.5: native ML-KEM/ML-DSA/SLH-DSA in default provider' if pqc_inventory_capable.openssl_native_pqc else ('OpenSSL
+      3.x provider-capable; oqsprovider is the only TLS-PQC path' if pqc_inventory_capable.openssl_provider_capable else 'OpenSSL absent or too old')), 'flags': {'internet_facing':
+      false, 'long_lived': false, 'mission_critical': false}, 'details': {'is_libressl': pqc_inv_openssl_is_libressl}}, {'domain': 'package', 'component': 'openssh',
+      'version': pqc_inv_openssh_version, 'status': 'detected' if pqc_inv_ssh_ver.rc == 0 else 'not_detected', 'classification': 'hybrid_capable' if pqc_inventory_capable.openssh_mlkem
+      or pqc_inventory_capable.openssh_sntrup761 else 'classical_only', 'rationale': ('OpenSSH 9.9+: mlkem768x25519-sha256 supported (default on >=10.0)' if pqc_inventory_capable.openssh_mlkem
+      else ('OpenSSH 9.x: sntrup761x25519-sha512 PQ hybrid available' if pqc_inventory_capable.openssh_sntrup761 else 'No PQ KEX available')), 'flags': {'internet_facing':
+      false, 'long_lived': false, 'mission_critical': false}, 'details': {'sshd_present': pqc_inv_sshd_path.rc == 0}}] }}"

@@ -1,0 +1,32 @@
+---
+# Wi-Fi / identity crypto — best-effort coverage only.
+
+- name: Probe Wi-Fi and identity crypto surface
+  ansible.builtin.command: "sh -c '{{ item.probe }}'"
+  loop:
+    - name: wpa_supplicant
+      probe: "for f in /etc/wpa_supplicant/wpa_supplicant.conf /etc/wpa_supplicant.conf; do [ -f $f ] && grep -E 'key_mgmt|pairwise|group=' $f 2>/dev/null | head
+        -10; done"
+    - name: hostapd
+      probe: "command -v hostapd >/dev/null && hostapd -v 2>&1 | head -1; [ -f /etc/hostapd/hostapd.conf ] && grep -E 'wpa_key_mgmt|rsn_pairwise' /etc/hostapd/hostapd.conf
+        | head -10"
+    - name: kerberos
+      probe: "command -v kinit >/dev/null && kinit --version 2>&1 | head -1; ls /usr/lib*/krb5/plugins/pkinit /usr/lib/krb5/plugins/pkinit 2>/dev/null | head -5"
+    - { name: sssd_freeipa, probe: "command -v sssd >/dev/null && sssd --version 2>&1 | head -1; [ -f /etc/ipa/default.conf ] && echo freeipa-enrolled" }
+    - { name: ldap_tls, probe: "for f in /etc/ldap/ldap.conf /etc/openldap/ldap.conf; do [ -f $f ] && grep -E 'TLS|ssl' $f | head -5; done" }
+  register: pqc_inv_identity
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Record Wi-Fi/identity findings
+  ansible.builtin.set_fact:
+    pqc_inventory_findings: "{{ pqc_inventory_findings + [{'domain': 'identity', 'component': item.item.name, 'version': '', 'status': 'detected' if (item.stdout
+      | default('') | trim | length > 0) else 'not_detected', 'classification': 'unknown' if item.item.name != 'kerberos' else ('quantum_vulnerable' if (item.stdout
+      | default('') | regex_search('pkinit')) else 'symmetric_safe'), 'rationale': {'wpa_supplicant': 'Wi-Fi crypto cipher suite selections (best-effort parse)',
+      'hostapd': 'hostapd WPA/RSN configuration (best-effort parse)', 'kerberos': 'Kerberos symmetric core is safe; PKINIT (DH/RSA) is quantum-exposed', 'sssd_freeipa':
+      'Identity stack; TLS directory channels are quantum-exposed', 'ldap_tls': 'LDAP directory TLS usage (best-effort)'}[item.item.name], 'flags': {'internet_facing':
+      false, 'long_lived': true, 'mission_critical': false}, 'details': {'coverage': 'best_effort', 'output': item.stdout | default('')}}] }}"
+  loop: "{{ pqc_inv_identity.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"

@@ -1,0 +1,30 @@
+---
+pqc_inv_crypto_packages:
+  - openssl
+  - openssl-libs
+  - openssh
+  - openssh-server
+  - openssh-clients
+  - gnutls
+  - gnutls-utils
+  - nss
+  - nss-util
+  - strongswan
+  - libreswan
+  - wireguard-tools
+  - openvpn
+  - crypto-policies
+  - crypto-policies-scripts
+  - crypto-policies-pq-preview
+  - liboqs
+  - gnupg2
+  - sequoia-sq
+  - testssl
+  - rpm
+  - rpm-sign
+  - postfix
+  - dovecot
+  - nginx
+  - httpd
+  - haproxy
+  - lighttpd
