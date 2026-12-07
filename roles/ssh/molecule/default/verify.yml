@@ -1,30 +1,42 @@
 ---
+# Molecule verify runs as a separate playbook — in-memory facts from
+# converge (pqc_verify_results, pqc_ssh_tier) do not persist here.
+# Assert on-disk / effective state instead: re-probe KEX capability and
+# check sshd's effective config (rule 6 — verify, don't assume).
 - name: Verify — ssh role results
   hosts: all
   gather_facts: false
   tasks:
-    - name: Assert pqc_verify_results.ssh registered
-      ansible.builtin.assert:
-        that:
-          - "'ssh' in (pqc_verify_results | default({}))"
-        fail_msg: "pqc_verify_results.ssh not registered"
-
-    - name: Assert tier was classified
-      ansible.builtin.assert:
-        that:
-          - pqc_ssh_tier is defined
-          - pqc_ssh_tier in ['default_pq', 'hybrid_present', 'sntrup_only', 'legacy', 'unknown']
-        fail_msg: "pqc_ssh_tier not classified: {{ pqc_ssh_tier | default('undef') }}"
-
-    - name: Show effective KEX
-      ansible.builtin.command: "sh -c '(command -v sshd >/dev/null && sshd -T) || /usr/sbin/sshd -T || true'"
-      register: pqc_mol_sshd_t
+    - name: Probe client KEX capability
+      ansible.builtin.command: ssh -Q kex
+      register: pqc_mol_kex_caps
       changed_when: false
       failed_when: false
 
-    - name: Assert PQ KEX is offered when capability exists
+    - name: Locate sshd binary
+      ansible.builtin.command: sh -c 'command -v sshd || command -v /usr/sbin/sshd || true'
+      register: pqc_mol_sshd_bin
+      changed_when: false
+      failed_when: false
+
+    - name: Generate missing hostkeys so sshd -T can run
+      ansible.builtin.command: ssh-keygen -A
+      changed_when: false
+      failed_when: false
+      when: pqc_mol_sshd_bin.stdout | length > 0
+
+    - name: Probe effective server config
+      ansible.builtin.command: "sh -c '{{ pqc_mol_sshd_bin.stdout | trim }} -T || true'"
+      register: pqc_mol_sshd_t
+      changed_when: false
+      failed_when: false
+      when: pqc_mol_sshd_bin.stdout | length > 0
+
+    - name: Assert PQ KEX is offered when the OpenSSH supports it
       ansible.builtin.assert:
         that:
           - pqc_mol_sshd_t.stdout | regex_search('mlkem768x25519-sha256|sntrup761x25519-sha512')
-        fail_msg: "No PQ KEX in effective sshd config"
-      when: pqc_ssh_tier in ['default_pq', 'hybrid_present', 'sntrup_only']
+        fail_msg: "OpenSSH is PQ-KEX capable but effective sshd config offers none"
+      when:
+        - pqc_mol_sshd_bin.stdout | length > 0
+        - pqc_mol_kex_caps.stdout is regex_search('mlkem768x25519-sha256|sntrup761x25519-sha512')
