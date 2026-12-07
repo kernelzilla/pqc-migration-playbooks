@@ -11,7 +11,7 @@
 # ansible-core 2.21 requires Python >=3.12 and molecule 26 requires
 # >=3.11, so on 3.10 pip resolves ansible-core 2.16.x (which satisfies
 # meta/runtime.yml requires_ansible >=2.16) and skips molecule.
-ansible-core==2.21.7; python_version >= "3.12"
+ansible-core==2.22.1; python_version >= "3.12"
 ansible-core>=2.16.19,<2.17; python_version < "3.12"
 yamllint==1.38.0
 ansible-lint==26.11.1
