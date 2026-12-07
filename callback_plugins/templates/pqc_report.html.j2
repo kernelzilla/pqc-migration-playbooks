@@ -120,6 +120,20 @@ html[data-theme=dark] .weakitem,html[data-theme=dark] .failbox{border-color:#6e2
 .weakitem .svc{font-family:var(--mono);font-size:11.5px;background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 7px}
 .weakitem .wd{font-size:12.5px;color:#3a4a6b;margin-top:4px}
 html[data-theme=dark] .weakitem .wd{color:#a9b6d8}
+.verdict{border-left:6px solid var(--idle);font-size:14px}
+.verdict.critical{border-left-color:var(--err)}
+.verdict.warn{border-left-color:var(--warn)}
+.verdict.ok{border-left-color:var(--ok)}
+.vhl{font-size:16.5px;font-weight:700;margin:0 0 8px}
+.vex{font-size:13px;color:var(--mut);margin:0 0 12px;max-width:75em}
+.vrow{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px;align-items:center}
+.vacts{margin:0;padding-left:20px;font-size:13.5px}
+.vacts li{margin:5px 0}
+.vacts code{font-family:var(--mono);font-size:12px;background:var(--chbg);border:1px solid var(--chln);border-radius:5px;padding:1px 7px;margin-left:6px}
+.vacts .ak{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px}
+.ak.act{background:var(--acc)} .ak.warn{background:var(--warn)}
+.ak.info{background:var(--idle)} .ak.ok{background:var(--ok)}
+.xn{font-family:var(--mono);font-size:11px;font-weight:700;background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--mut)}
 .gls{columns:2;column-gap:28px;font-size:12.5px}
 .gls dt{font-family:var(--mono);font-weight:700;color:#2b4a7a;margin-top:6px;break-inside:avoid}
 html[data-theme=dark] .gls dt{color:#9db8ff}
@@ -256,8 +270,9 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:v
 
 <nav class="toc" aria-label="Report sections">
   <div class="t">Sections</div>
+  <a href="#status"><span class="dot {{ 'skipped' if summary.level == 'critical' else 'applied' }}"></span>status &amp; risks</a>
   <a href="#host-sec"><span class="dot applied"></span>host</a>
-  <a href="#weak"><span class="dot {{ 'skipped' if weak else 'applied' }}"></span>sub-floor <span class="nf">{{ weak | length }}</span></a>
+  <a href="#weak"><span class="dot {{ 'skipped' if weak else 'applied' }}"></span>sub-floor <span class="nf">{{ summary.weak_distinct }}</span></a>
   <a href="#domains"><span class="dot applied"></span>domains <span class="nf">{{ domains | length }}</span></a>
   {%- if failures %}<a href="#failures"><span class="dot skipped"></span>failures <span class="nf">{{ failures | length }}</span></a>{% endif %}
   <a href="#glossary"><span class="dot applied"></span>glossary</a>
@@ -278,25 +293,60 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:v
   <div class="stat"><b>{{ stats.get('ignored', 0) }}</b><span>ignored</span></div>
 </div>
 
-{%- if weak %}
+<section id="status">
+  <h2>Status &amp; risks</h2>
+  <div class="card verdict {{ summary.level }}">
+    <p class="vhl">{{ summary.headline | join(' ') }}</p>
+    <p class="vex">Ciphers flagged <span class="st quantum_vulnerable">quantum vulnerable</span>
+      can be broken by a cryptographically-relevant quantum computer — and traffic or
+      host-key material captured <em>today</em> stays exposed under
+      <b>harvest-now-decrypt-later</b>. {{ tip('NIST IR 8547') }} deprecates these
+      algorithms after 2030 and disallows them after 2035. Until a post-quantum path
+      exists, the {{ tip('sub-floor', 'CNSA 1.0 floor') }} (P-384, AES-256-GCM, SHA-384,
+      RSA-3072 minimum) is the mandatory fallback — anything below it must be replaced
+      or {{ tip('contain', 'contained') }}.</p>
+    <div class="vrow">
+      <span class="chip tip" tabindex="0" data-tip="{{ glossary.get(mode, mode) }}">{{ mode }}</span>
+      {%- if cnsa2_ready is not none %}
+      <span class="chip {{ 'ok' if cnsa2_ready else 'bad' }} tip" tabindex="0" data-tip="{{ glossary.get('cnsa2_ready') }}">CNSA 2.0 {{ 'ready' if cnsa2_ready else 'not ready' }}</span>
+      {%- endif %}
+      {%- if summary.groups %}
+      <span class="chip bad tip" tabindex="0" data-tip="{{ glossary.get('sub-floor') }}">{{ summary.weak_distinct }} sub-floor cipher{{ 's' if summary.weak_distinct != 1 }}</span>
+      {%- if summary.qv_count %}<span class="chip bad tip" tabindex="0" data-tip="{{ glossary.get('quantum_vulnerable') }}">{{ summary.qv_count }} quantum vulnerable</span>{% endif %}
+      <span class="chip">{{ summary.services | length }} service{{ 's' if summary.services | length != 1 }}</span>
+      {%- endif %}
+      {%- if failures %}<span class="chip bad">{{ failures | length }} failed task{{ 's' if failures | length != 1 }}</span>{% endif %}
+    </div>
+    {%- if summary.actions %}
+    <ol class="vacts">
+      {%- for a in summary.actions %}
+      <li><span class="ak {{ a.kind }}"></span>{{ a.text }}
+        {%- if a.command %}<code class="alg copyable" title="click to copy">{{ a.command }}</code>{% endif %}</li>
+      {%- endfor %}
+    </ol>
+    {%- endif %}
+  </div>
+</section>
+
+{%- if summary.groups %}
 <section id="weak">
   <h2><span class="tip" tabindex="0" data-tip="{{ glossary.get('sub-floor') }}">Sub-floor cryptography</span>
-    <span class="cnt">{{ weak | length }} finding{{ 's' if weak | length != 1 }} below the P-384 floor</span></h2>
-  {%- for w in weak %}
+    <span class="cnt">{{ summary.weak_distinct }} distinct cipher{{ 's' if summary.weak_distinct != 1 }}
+      ({{ summary.weak_total }} finding{{ 's' if summary.weak_total != 1 }}) below the P-384 floor — worst first</span></h2>
+  {%- for g in summary.groups %}
   <div class="weakitem">
-    <span class="weakitem domchip"><span class="chip">{{ w.domain }}</span></span>
-    {%- if w.service %}<span class="svc tip" tabindex="0" data-tip="Service / surface this cipher relates to">{{ w.service }}</span>{% endif %}
-    <span class="wt">
-      {%- set wf = w.finding -%}
-      {{ wf.get('kex') or wf.get('hostkey_algo') or wf.get('algorithm') or wf.get('component') or wf.get('name') or wf.get('type') or 'weak crypto' }}
-      {%- for ck in ['weak_256','floor_met','classification','kills_pqc'] -%}
-        {%- set cv = wf.get(ck) -%}
-        {%- if cv is sameas true %}<span class="chip bad tip" tabindex="0" data-tip="{{ glossary.get(ck, ck) }}">{{ ck }}</span>
-        {%- elif cv is sameas false and ck == 'floor_met' %}<span class="chip bad tip" tabindex="0" data-tip="{{ glossary.get('floor_met') }}">floor not met</span>
-        {%- elif cv is string and cv not in ('', none) %}<span class="st {{ cv }} tip" tabindex="0" data-tip="{{ glossary.get(cv, cv) }}">{{ cv | replace('_',' ') }}</span>{% endif -%}
-      {%- endfor -%}
+    <span class="weakitem domchip"><span class="chip tip" tabindex="0" data-tip="{{ glossary.get(g.fdomain, g.fdomain) }}">{{ g.fdomain }}</span></span>
+    {%- if g.service %}<span class="svc tip" tabindex="0" data-tip="Service / surface this cipher relates to">{{ g.service }}</span>{% endif %}
+    <span class="wt">{{ g.label }}
+      <span class="st {{ g.sev_class }} tip" tabindex="0" data-tip="{{ glossary.get(g.sev_class, g.sev_label) }}">{{ g.sev_label }}</span>
+      {%- if g.count > 1 %}<span class="xn" title="identical findings collapsed">×{{ g.count }}</span>{% endif %}
     </span>
-    {%- if w.detail %}<div class="wd">{{ w.detail }}</div>{% endif %}
+    {%- if g.flags %}
+    <div>{%- for fk, fv in g.flags.items() if fv %}
+      <span class="chip warn tip" tabindex="0" data-tip="{{ glossary.get(fk, fk) }}">{{ fk | replace('_','-') }}</span>
+    {%- endfor -%}</div>
+    {%- endif %}
+    {%- if g.detail %}<div class="wd">{{ g.detail }}</div>{% endif %}
   </div>
   {%- endfor %}
 </section>

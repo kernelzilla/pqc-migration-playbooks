@@ -184,6 +184,25 @@ _SUB384_EXCLUDE = ('mldsa44-ed25519', 'x25519mlkem', 'mlkem768x25519')
 _CIPHER_KEYS = ('kex', 'hostkey_algo', 'keytype', 'algorithm', 'cipher',
                 'group', 'sig_alg', 'sig_alg_evidence', 'server_sig',
                 'component', 'name')
+_LABEL_KEYS = ('kex', 'hostkey_algo', 'algorithm', 'cipher', 'group',
+               'component', 'name', 'type')
+
+# Domain -> (playbook, remediation blurb) for recommended actions.
+# 'inventory' and 'verify' are read-only phases -> no apply command.
+_DOMAIN_ACTION = {
+    'package': ('platform', 'Replace or remove sub-floor crypto packages and raise the platform baseline.'),
+    'policy':  ('platform', 'Raise the platform crypto floor (crypto-policies, OpenSSL/GnuTLS baseline, package updates).'),
+    'tls':     ('tls', 'Enable TLS 1.3 hybrid groups on daemons/clients and remove sub-floor algorithm pins.'),
+    'ssh':     ('ssh', 'Stage OpenSSH post-quantum KEX and rotate sub-floor host keys (canary-verified, rollback-guarded).'),
+    'vpn':     ('vpn', 'Enable IKEv2 hybrid/PPK key exchange or WireGuard+Rosenpass on VPN paths.'),
+    'pki':     ('pki', 'Stand up the PQ/hybrid CA, reissue certificates, distribute trust anchors.'),
+    'contain': ('contain', 'Contain crypto that cannot migrate — segment, document, monitor.'),
+}
+
+# Severity: everything in this section is below the CNSA 1.0 floor (2);
+# role-classified quantum_vulnerable findings escalate to 3.
+_SEV_LABEL = {3: 'quantum vulnerable', 2: 'below floor'}
+_SEV_CLASS = {3: 'quantum_vulnerable', 2: 'sub-floor'}
 
 
 def _safe_name(s: str) -> str:
@@ -323,32 +342,140 @@ class CallbackModule(CallbackBase):
                 svc = (f.get('service') or f.get('surface') or f.get('daemon')
                        or f.get('component') or f.get('file') or f.get('name')
                        or f.get('user') or '')
-                detail = (f.get('detail') or f.get('rationale') or f.get('reason')
+                detail = (f.get('detail') or f.get('rationale') or f.get('remediation')
+                          or f.get('recommended_action') or f.get('reason')
                           or f.get('evidence') or '')
-                out.append({'domain': d['name'], 'service': str(svc),
+                fdom = f.get('domain')
+                out.append({'domain': d['name'],
+                            'fdomain': fdom if isinstance(fdom, str) and fdom else d['name'],
+                            'service': str(svc),
                             'detail': str(detail), 'finding': f})
         return out
+
+    @staticmethod
+    def _severity(f):
+        if f.get('classification') == 'quantum_vulnerable':
+            return 3
+        return 2
+
+    def _summary(self, pqc, domains, weak, failures, host, mode):
+        """Executive summary: verdict, deduplicated risk groups, and
+        recommended actions so the operator knows where they stand."""
+        groups = {}
+        for w in weak:
+            f = w['finding']
+            label = next((str(f[k]) for k in _LABEL_KEYS if f.get(k)),
+                         'weak crypto')
+            key = (w['fdomain'], w['service'], label, w['detail'])
+            g = groups.get(key)
+            if g is None:
+                g = groups[key] = {
+                    'domain': w['domain'], 'fdomain': w['fdomain'],
+                    'service': w['service'], 'label': label,
+                    'detail': w['detail'], 'count': 0, 'severity': 0,
+                    'flags': f.get('flags') if isinstance(f.get('flags'), dict) else {},
+                }
+            g['count'] += 1
+            g['severity'] = max(g['severity'], self._severity(f))
+        grouped = sorted(groups.values(),
+                         key=lambda g: (-g['severity'], g['fdomain'],
+                                        g['service'], g['label']))
+        for g in grouped:
+            g['sev_label'] = _SEV_LABEL[g['severity']]
+            g['sev_class'] = _SEV_CLASS[g['severity']]
+
+        weak_total = sum(g['count'] for g in grouped)
+        services = sorted({g['service'] for g in grouped if g['service']})
+        qv = sum(1 for g in grouped if g['severity'] == 3)
+
+        # recommended actions, in pipeline order, targeting the domain the
+        # finding actually belongs to (not the card it was reported under)
+        weak_domains = []
+        for g in grouped:
+            if g['fdomain'] not in weak_domains:
+                weak_domains.append(g['fdomain'])
+        _ord = {'package': 'policy'}  # package findings remediate at phase 2
+        ordered_doms = sorted(
+            weak_domains,
+            key=lambda x: DOMAIN_ORDER.index(_ord.get(x, x))
+            if _ord.get(x, x) in DOMAIN_ORDER else 99)
+        actions = []
+        if failures:
+            actions.append({
+                'kind': 'warn',
+                'text': 'Resolve %d failed task%s first — see Task failures below.'
+                        % (len(failures), 's' if len(failures) != 1 else ''),
+            })
+        for dom in ordered_doms:
+            pb, desc = _DOMAIN_ACTION.get(dom, (None, None))
+            if pb:
+                actions.append({
+                    'kind': 'act', 'text': '%s: %s' % (dom, desc),
+                    'command': 'scripts/run-playbooks.sh %s --apply -l %s' % (pb, host),
+                })
+            elif dom in ('inventory', 'verify'):
+                actions.append({
+                    'kind': 'info',
+                    'text': '%s findings are read-only detections — act on the '
+                            'owning service playbooks.' % dom,
+                })
+        if not grouped:
+            if pqc.get('pqc_cnsa2_ready'):
+                actions.append({'kind': 'ok',
+                                'text': 'No sub-floor cryptography detected and the '
+                                        'CNSA 2.0 readiness gate is met.'})
+            else:
+                actions.append({'kind': 'info',
+                                'text': 'No sub-floor cryptography detected on this run.'})
+
+        # verdict sentences
+        readiness = {
+            True: 'Host meets the CNSA 2.0 readiness gate.',
+            False: 'Host is not yet quantum-ready (CNSA 2.0 gate unmet).',
+        }.get(pqc.get('pqc_cnsa2_ready'),
+              'Quantum-readiness was not assessed on this run.')
+        if grouped:
+            risk = ('%d distinct sub-floor cipher%s (%d finding%s) across %d service%s.'
+                    % (len(grouped), 's' if len(grouped) != 1 else '',
+                       weak_total, 's' if weak_total != 1 else '',
+                       len(services), 's' if len(services) != 1 else ''))
+        else:
+            risk = 'No cryptography below the CNSA 1.0 fallback floor was detected.'
+        headline = [
+            'Detection run — no changes were applied.' if mode == 'dry_run'
+            else 'Apply run — changes were made this run.',
+            readiness, risk,
+        ]
+        level = ('critical' if qv or failures
+                 else 'warn' if grouped else 'ok')
+        return {'level': level, 'headline': headline, 'groups': grouped,
+                'services': services, 'qv_count': qv, 'weak_total': weak_total,
+                'weak_distinct': len(grouped), 'actions': actions}
 
     def _ctx(self, host, stats, now):
         st = self._hosts.get(host, {'pqc': {}, 'sys': {}})
         pqc = st['pqc']
         domains = self._domains(pqc)
+        host_failures = [f for f in self._failures if f['host'] == host]
+        weak = self._weak(domains)
+        mode = self._mode(pqc)
         payload = {
             'schema': 'kernelzilla.pqc/html-report/1',
             'generator': 'kernelzilla.pqc pqc_html_report callback',
             'host': host,
             'generated': now.strftime('%Y-%m-%dT%H:%M:%SZ'),
             'playbook': self._playbook,
-            'mode': self._mode(pqc),
+            'mode': mode,
             'profile': pqc.get('pqc_profile'),
             'cnsa2_ready': pqc.get('pqc_cnsa2_ready'),
             'strict': pqc.get('pqc_strict'),
             'system': st['sys'],
             'stats': stats.summarize(host),
             'domains': domains,
-            'weak': self._weak(domains),
+            'weak': weak,
+            'summary': self._summary(pqc, domains, weak, host_failures, host, mode),
             'roles_available': pqc.get('pqc_roles_available') or {},
-            'failures': [f for f in self._failures if f['host'] == host],
+            'failures': host_failures,
         }
         return dict(payload, glossary=GLOSSARY, payload=payload)
 

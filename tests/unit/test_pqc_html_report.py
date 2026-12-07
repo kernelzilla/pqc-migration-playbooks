@@ -206,6 +206,49 @@ def test_subfloor_section_lists_weak_crypto(plugin, tmp_path):
     assert "ssh-mldsa44-ed25519" not in weak.split("<section")[1] if "<section" in weak else True
 
 
+def test_status_section_explains_risks(plugin, tmp_path):
+    _run_playbook(plugin)
+    html = _written(tmp_path)[0].read_text()
+    assert 'id="status"' in html
+    assert "Status" in html and "risks" in html
+    assert "harvest-now-decrypt-later" in html
+    # dry-run fixture: report must say nothing was changed
+    assert "no changes" in html.lower()
+    # quantum_vulnerable hostkey + weak ssh KEX => ssh playbook recommended
+    assert "run-playbooks.sh ssh --apply" in html
+
+
+def test_subfloor_grouped_and_deduped(plugin, tmp_path):
+    import json as _json
+    facts = dict(PQC_FACTS)
+    # three identical weak KEX findings should collapse into one row x3
+    facts["pqc_ssh_findings"] = PQC_FACTS["pqc_ssh_findings"] + [
+        dict(PQC_FACTS["pqc_ssh_findings"][0]),
+        dict(PQC_FACTS["pqc_ssh_findings"][0]),
+    ]
+    _run_playbook(plugin, facts=facts)
+    html = _written(tmp_path)[0].read_text()
+    assert "&times;3" in html or "×3" in html
+    m = re.search(r'id="report-data"[^>]*>(.*?)</script>', html, re.S)
+    data = _json.loads(m.group(1))
+    grp = [g for g in data["summary"]["groups"]
+           if g["label"] == "diffie-hellman-group14-sha256"]
+    assert grp and grp[0]["count"] == 3
+    assert data["summary"]["level"] in ("critical", "warn", "ok")
+
+
+def test_summary_actions_target_owning_domain(plugin, tmp_path):
+    import json as _json
+    _run_playbook(plugin)
+    html = _written(tmp_path)[0].read_text()
+    data = _json.loads(re.search(r'id="report-data"[^>]*>(.*?)</script>',
+                                 html, re.S).group(1))
+    cmds = [a.get("command") for a in data["summary"]["actions"] if a.get("command")]
+    # hostkey-ed25519 finding lives under the inventory card but is tagged
+    # domain=ssh -> the remediation command must target the ssh playbook
+    assert any("ssh --apply" in c for c in cmds)
+
+
 def test_no_facts_still_writes(plugin, tmp_path):
     _run_playbook(plugin, facts=None, os_facts=None)
     files = _written(tmp_path)
