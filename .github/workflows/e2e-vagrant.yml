@@ -84,7 +84,7 @@ jobs:
       # site.yml fetches reports to reports/conversion/conversion-<host>-<ts>.json
       - name: upload conversion report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: conversion-report-${{ matrix.machine }}
           path: reports/conversion/conversion-${{ matrix.machine }}-*.json
