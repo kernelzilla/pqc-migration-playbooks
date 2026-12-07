@@ -8,7 +8,7 @@ truth — dependabot keeps it fresh).
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `ci.yml` | push, PR | `lint` (yamllint + ansible-lint), `sanity` (`ansible-test sanity` on py 3.10/3.12), `unit` (pytest `tests/unit`, hashFiles-gated), `smoke` (`site.yml --check --diff` vs localhost) |
+| `ci.yml` | push, PR | `lint` (yamllint + ansible-lint), `sanity` (`ansible-test sanity` on py 3.10/3.12/3.13), `unit` (pytest `tests/unit`, hashFiles-gated), `smoke` (`site.yml --check --diff` vs localhost) |
 | `molecule.yml` | push, PR | `scenario-syntax` (required, all 12 roles) + `docker` (continue-on-error canary: tls/ssh/verify) |
 | `e2e-vagrant.yml` | `workflow_dispatch` only | `site` — full `site.yml` run per VM on a self-hosted libvirt runner; uploads `reports/conversion/*.json` |
 | `release.yml` | tag `v*` | build tarball → Galaxy publish (needs `ANSIBLE_GALAXY_API_KEY`) → GitHub Release |
@@ -73,6 +73,6 @@ ansible-galaxy collection build
 ## Required checks for branch protection
 
 Recommended required status checks once the repo is hosted:
-`lint`, `sanity (3.10)`, `sanity (3.12)`, `smoke`,
+`lint`, `sanity (3.10)`, `sanity (3.12)`, `sanity (3.13)`, `smoke`,
 `scenario-syntax (<role>)` — leave `docker (molecule)` legs
 non-required until the FIXMEs are resolved.
