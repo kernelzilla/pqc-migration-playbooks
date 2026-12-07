@@ -332,6 +332,11 @@ class CallbackModule(CallbackBase):
             for f in d['findings']:
                 if not isinstance(f, dict):
                     continue
+                # not_detected = probed and absent; unmeasured = gate with no
+                # service present to measure. Neither is detected weak crypto.
+                if f.get('status') == 'not_detected' \
+                        or f.get('classification') == 'unmeasured':
+                    continue
                 cipherish = ' '.join(str(f.get(k) or '') for k in _CIPHER_KEYS)
                 named = bool(_SUB384.search(cipherish)) and not any(
                     x in cipherish for x in _SUB384_EXCLUDE)
@@ -364,8 +369,15 @@ class CallbackModule(CallbackBase):
         groups = {}
         for w in weak:
             f = w['finding']
-            label = next((str(f[k]) for k in _LABEL_KEYS if f.get(k)),
-                         'weak crypto')
+            # label by the field that actually matched the floor scan, so
+            # e.g. a finding flagged for ssh-ed25519 doesn't display its
+            # (unrelated, hybrid) kex value.
+            label = next(
+                (str(f[k]) for k in _LABEL_KEYS
+                 if f.get(k) and _SUB384.search(str(f[k]))
+                 and not any(x in str(f[k]) for x in _SUB384_EXCLUDE)),
+                None) or next(
+                (str(f[k]) for k in _LABEL_KEYS if f.get(k)), 'weak crypto')
             key = (w['fdomain'], w['service'], label, w['detail'])
             g = groups.get(key)
             if g is None:

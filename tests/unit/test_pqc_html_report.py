@@ -249,6 +249,26 @@ def test_summary_actions_target_owning_domain(plugin, tmp_path):
     assert any("ssh --apply" in c for c in cmds)
 
 
+def test_not_detected_and_unmeasured_not_flagged(plugin, tmp_path):
+    import json as _json
+    facts = dict(PQC_FACTS)
+    # probed-and-absent / unmeasured findings are coverage gaps, not weak crypto
+    facts["pqc_verify_findings"] = [
+        {"domain": "package", "component": "racoon", "status": "not_detected",
+         "classification": "quantum_vulnerable", "rationale": "absent"},
+        {"name": "ipsec:strongswan", "category": "ipsec",
+         "classification": "unmeasured", "floor_met": False,
+         "evidence": "strongswan absent"},
+    ]
+    _run_playbook(plugin, facts=facts)
+    html = _written(tmp_path)[0].read_text()
+    data = _json.loads(re.search(r'id="report-data"[^>]*>(.*?)</script>',
+                                 html, re.S).group(1))
+    labels = [g["label"] for g in data["summary"]["groups"]]
+    assert "racoon" not in labels
+    assert "ipsec:strongswan" not in labels
+
+
 def test_no_facts_still_writes(plugin, tmp_path):
     _run_playbook(plugin, facts=None, os_facts=None)
     files = _written(tmp_path)
