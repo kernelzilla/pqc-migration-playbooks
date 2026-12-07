@@ -10,5 +10,9 @@ dir="machines/$m"
 (cd "$dir" && vagrant status | grep -q 'running' || vagrant up) || exit 1
 ./bootstrap-interpreters.sh "$m" || exit 1
 ./gen-inventory.sh "$m" || exit 1
+# ansible.cfg lives at the repo root — without ANSIBLE_CONFIG it is not
+# read from this cwd, so roles_path/callback_plugins/callbacks_enabled
+# (incl. the HTML report) would silently not apply.
+export ANSIBLE_CONFIG="$(cd ../.. && pwd)/ansible.cfg"
 exec ../../.venv/bin/ansible-playbook -i inventory.ini \
     ../../playbooks/site.yml --limit "$m" "$@"
