@@ -114,6 +114,7 @@ GLOSSARY = {
     'kills_pqc': 'A configuration pin that blocks PQ negotiation (e.g. a forced classical-only curve/algorithm list).',
     'effective_kex': 'The key-exchange algorithm actually negotiated on a live connection.',
     'weak_256': 'Crypto at or below the 256-bit NIST curve / AES-128 level — below the 384-bit fallback floor.',
+    'sub-floor': 'Ciphers below the CNSA 1.0 fallback floor: P-384 curves, AES-256-GCM, SHA-384, RSA-3072 minimum. These must be replaced or contained.',
     # finding fields & classifications
     'quantum_vulnerable': 'Breakable by a cryptographically relevant quantum computer (Shor) — must migrate.',
     'classical_only': 'Classical crypto only, no PQ path available on this component yet.',
@@ -168,6 +169,21 @@ GLOSSARY = {
 }
 
 _STATUS_BADGE = ('applied', 'skipped', 'not_present')
+
+# Names that indicate crypto below the CNSA 1.0 fallback floor (384-bit
+# NIST). curve25519/X25519 intentionally absent — policy retains it for
+# hybrid KEX. ssh-mldsa44-ed25519 excluded via _SUB384_EXCLUDE.
+_SUB384 = re.compile(
+    r'nistp(192|224|256)|secp(160|192|224|256)r1|prime256v1|'
+    r'ecdsa-sha2-nistp256|ecdh-sha2-nistp256|'
+    r'ssh-rsa|ssh-dss|rsa-?(1024|2048)|'
+    r'diffie-hellman-group(1|14)|group-exchange|'
+    r'3des|rc4|arcfour|blowfish|cast128|md5|sha1(?![\w-])|aes-?(128|192)-gcm|aes-128|'
+    r'ed25519', re.I)
+_SUB384_EXCLUDE = ('mldsa44-ed25519', 'x25519mlkem', 'mlkem768x25519')
+_CIPHER_KEYS = ('kex', 'hostkey_algo', 'keytype', 'algorithm', 'cipher',
+                'group', 'sig_alg', 'sig_alg_evidence', 'server_sig',
+                'component', 'name')
 
 
 def _safe_name(s: str) -> str:
@@ -289,10 +305,35 @@ class CallbackModule(CallbackBase):
             })
         return out
 
+    def _weak(self, domains):
+        """Findings at/below 256-bit classical — under the P-384 fallback
+        floor — plus anything the roles flagged quantum_vulnerable."""
+        out = []
+        for d in domains:
+            for f in d['findings']:
+                if not isinstance(f, dict):
+                    continue
+                cipherish = ' '.join(str(f.get(k) or '') for k in _CIPHER_KEYS)
+                named = bool(_SUB384.search(cipherish)) and not any(
+                    x in cipherish for x in _SUB384_EXCLUDE)
+                if not (f.get('weak_256') or f.get('floor_met') is False
+                        or f.get('classification') == 'quantum_vulnerable'
+                        or named):
+                    continue
+                svc = (f.get('service') or f.get('surface') or f.get('daemon')
+                       or f.get('component') or f.get('file') or f.get('name')
+                       or f.get('user') or '')
+                detail = (f.get('detail') or f.get('rationale') or f.get('reason')
+                          or f.get('evidence') or '')
+                out.append({'domain': d['name'], 'service': str(svc),
+                            'detail': str(detail), 'finding': f})
+        return out
+
     def _ctx(self, host, stats, now):
         st = self._hosts.get(host, {'pqc': {}, 'sys': {}})
         pqc = st['pqc']
-        return {
+        domains = self._domains(pqc)
+        payload = {
             'schema': 'kernelzilla.pqc/html-report/1',
             'generator': 'kernelzilla.pqc pqc_html_report callback',
             'host': host,
@@ -304,11 +345,12 @@ class CallbackModule(CallbackBase):
             'strict': pqc.get('pqc_strict'),
             'system': st['sys'],
             'stats': stats.summarize(host),
-            'domains': self._domains(pqc),
+            'domains': domains,
+            'weak': self._weak(domains),
             'roles_available': pqc.get('pqc_roles_available') or {},
             'failures': [f for f in self._failures if f['host'] == host],
-            'glossary': GLOSSARY,
         }
+        return dict(payload, glossary=GLOSSARY, payload=payload)
 
     def _render(self, ctx):
         tpl_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates')

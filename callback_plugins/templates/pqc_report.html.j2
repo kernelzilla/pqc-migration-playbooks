@@ -2,95 +2,137 @@
 {#- kernelzilla.pqc — self-contained per-host HTML conversion report.
     Context supplied by callback_plugins/pqc_html_report.py:
       host, generated, playbook, mode, profile, cnsa2_ready, strict,
-      system, stats, domains[], roles_available, failures[], glossary,
-      schema, generator. All CSS/JS inline — no external references. -#}
+      system, stats, domains[], weak[], roles_available, failures[],
+      glossary, payload, schema, generator.
+    All CSS/JS inline — no external references. -#}
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PQC Report — {{ host }} — {{ generated }}</title>
+<title>PQC Migration Report — {{ host }} — {{ generated }}</title>
 <style>
 :root{
-  --bg:#f1f4f9; --card:#ffffff; --ink:#16213a; --mut:#5b6b87; --line:#e2e8f2;
+  --bg:#f1f4f9; --card:#ffffff; --card2:#fbfcfe; --ink:#16213a; --mut:#5b6b87; --line:#e2e8f2;
   --nav1:#0d1730; --nav2:#1c2b52; --acc:#22d3ee; --acc2:#818cf8;
   --ok:#16a34a; --okbg:#e7f6ec; --warn:#b45309; --warnbg:#fdf1e3;
   --err:#dc2626; --errbg:#fdeaea; --idle:#64748b; --idlebg:#eef1f6;
-  --vio:#7c3aed; --viobg:#f1ebfd; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --vio:#7c3aed; --viobg:#f1ebfd; --chbg:#eef2fb; --chln:#dbe3f4;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --shadow:0 1px 3px rgba(16,30,60,.06); --tipbg:#101a33;
+}
+html[data-theme=dark]{
+  --bg:#0c1120; --card:#141b31; --card2:#18203a; --ink:#dbe3f4; --mut:#8b99bd; --line:#25304f;
+  --okbg:#0f2b1b; --warnbg:#33210d; --errbg:#3a1214; --idlebg:#1c2440;
+  --viobg:#241a44; --chbg:#1b2547; --chln:#2c3a63;
+  --shadow:0 1px 3px rgba(0,0,0,.4); --tipbg:#2a3557;
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);
   font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
-.wrap{max-width:1180px;margin:0 auto;padding:0 22px 56px}
-header.band{background:linear-gradient(135deg,var(--nav1),var(--nav2));color:#e8ecf8;padding:34px 0 30px}
+.wrap{max-width:1280px;margin:0 auto;padding:0 22px 56px}
+header.band{background:linear-gradient(135deg,var(--nav1),var(--nav2));color:#e8ecf8;padding:30px 0 30px}
 .band .wrap{padding-bottom:0}
-.kicker{font-size:11.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--acc);font-weight:700}
-h1{font-size:32px;margin:.15em 0 .1em;font-weight:800;letter-spacing:-.01em}
+.kicker{font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--acc);font-weight:700}
+h1{font-size:31px;margin:.12em 0 .1em;font-weight:800;letter-spacing:-.01em}
 .meta{color:#9fb0d4;font-size:13px}
 .meta code{font-family:var(--mono);color:#cfe3ff;background:rgba(255,255,255,.07);padding:1px 6px;border-radius:5px}
-.badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:15px;align-items:center}
 .pill{font-size:12px;font-weight:700;padding:4px 12px;border-radius:999px;border:1px solid transparent}
-.pill.apply{background:var(--okbg);color:var(--ok);border-color:#bfe6cb}
-.pill.dry{background:#e8f2fd;color:#1d4ed8;border-color:#c4dcfa}
-.pill.hybrid{background:#e6f9fc;color:#0e7490;border-color:#b3eaf2}
-.pill.pure,.pill.cnsa2{background:var(--viobg);color:var(--vio);border-color:#ddcffb}
-.pill.ready{background:var(--okbg);color:var(--ok)}
-.pill.notready{background:var(--warnbg);color:var(--warn)}
 .band .pill{background:rgba(255,255,255,.10);color:#dbe6ff;border-color:rgba(255,255,255,.18)}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin:-20px 0 26px}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;text-align:center;box-shadow:0 1px 3px rgba(16,30,60,.06)}
-.stat b{display:block;font-size:22px;line-height:1.1}
-.stat span{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)}
+.band .pill.weakn{background:#4a1d22;color:#ffb4b8;border-color:#7d3a40}
+.hdrbtns{margin-left:auto;display:flex;gap:8px}
+.hdrbtn{font:600 12px/1 inherit;color:#dbe6ff;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.2);border-radius:8px;padding:7px 12px;cursor:pointer}
+.hdrbtn:hover{background:rgba(255,255,255,.18)}
+/* layout: sticky TOC + content */
+.layout{display:grid;grid-template-columns:205px minmax(0,1fr);gap:22px;align-items:start}
+.toc{position:sticky;top:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;
+  padding:12px 10px;box-shadow:var(--shadow);font-size:13px;max-height:calc(100vh - 28px);overflow:auto}
+.toc .t{color:var(--mut);font-size:10.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;padding:8px 8px 4px}
+.toc a{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:7px;color:var(--ink);text-decoration:none}
+.toc a:hover{background:var(--chbg)}
+.toc a.on{background:#dfe8ff;color:#1d4ed8;font-weight:700}
+html[data-theme=dark] .toc a.on{background:#233058;color:#9db8ff}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--idle)}
+.dot.applied{background:var(--ok)} .dot.skipped{background:var(--warn)}
+.dot.not_present{background:#9aa7c0}
+.toc .nf{margin-left:auto;font-size:10.5px;color:var(--mut);font-family:var(--mono)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:10px;margin:-20px 0 24px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;text-align:center;box-shadow:var(--shadow);cursor:pointer}
+.stat b{display:block;font-size:21px;line-height:1.1}
+.stat span{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)}
 .stat.bad b{color:var(--err)} .stat.good b{color:var(--ok)}
-section{margin-top:30px}
+section{margin-top:26px;scroll-margin-top:14px}
 h2{font-size:19px;margin:0 0 14px;border-bottom:2px solid var(--line);padding-bottom:8px}
 h2 .cnt{color:var(--mut);font-weight:500;font-size:14px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;box-shadow:0 1px 3px rgba(16,30,60,.05)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(350px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;box-shadow:var(--shadow)}
 .card h3{margin:0 0 10px;font-size:15.5px;display:flex;align-items:center;gap:10px;justify-content:space-between}
 .st{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:3px 10px;border-radius:999px;white-space:nowrap}
 .st.applied{background:var(--okbg);color:var(--ok)}
 .st.skipped{background:var(--warnbg);color:var(--warn)}
 .st.not_present,.st.not_detected,.st.unknown{background:var(--idlebg);color:var(--idle)}
 .st.detected,.st.pqc_capable,.st.hybrid_capable{background:var(--okbg);color:var(--ok)}
-.st.quantum_vulnerable,.st.failure{background:var(--errbg);color:var(--err)}
-.st.classical_only,.st.found{background:var(--warnbg);color:var(--warn)}
+.st.quantum_vulnerable,.st.failure,.st.sub-floor{background:var(--errbg);color:var(--err)}
+.st.classical_only,.st.classical-only,.st.found,.st.weak{background:var(--warnbg);color:var(--warn)}
 .kv{width:100%;border-collapse:collapse;font-size:13px}
 .kv td{padding:4px 8px 4px 0;vertical-align:top;border-top:1px solid var(--line)}
 .kv td:first-child{color:var(--mut);white-space:nowrap;width:1%;padding-right:14px;font-family:var(--mono);font-size:12px}
 .kv tr:first-child td{border-top:none}
-code.alg, .chip{font-family:var(--mono);font-size:12px;background:#eef2fb;border:1px solid #dbe3f4;border-radius:5px;padding:1px 7px;display:inline-block;margin:1px 2px}
+code.alg, .chip{font-family:var(--mono);font-size:12px;background:var(--chbg);border:1px solid var(--chln);border-radius:5px;padding:1px 7px;display:inline-block;margin:1px 2px}
 .chip.ok{background:var(--okbg);border-color:#bfe6cb;color:var(--ok)}
 .chip.off{background:var(--idlebg);border-color:var(--line);color:var(--idle);text-decoration:line-through}
 .chip.bad{background:var(--errbg);border-color:#f3c2c2;color:var(--err)}
 .chip.warn{background:var(--warnbg);border-color:#f0dcbb;color:var(--warn)}
+.copyable,.kv td:last-child,.fkv span:nth-child(2n),code.alg{cursor:copy}
 .tip{position:relative;border-bottom:1px dotted var(--mut);cursor:help}
 .tip::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%) translateY(4px);
-  background:#101a33;color:#e8ecf8;font-size:12px;line-height:1.45;padding:8px 11px;border-radius:8px;
+  background:var(--tipbg);color:#e8ecf8;font-size:12px;line-height:1.45;padding:8px 11px;border-radius:8px;
   width:max-content;max-width:330px;white-space:normal;text-align:left;font-weight:400;
   opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:60;box-shadow:0 6px 18px rgba(10,20,50,.35)}
 .tip:hover::after,.tip:focus::after{opacity:1;transform:translateX(-50%) translateY(0)}
 details{margin-top:10px}
 details>summary{cursor:pointer;font-size:13px;font-weight:600;color:#2b4a7a;list-style:none;padding:6px 0;user-select:none}
+html[data-theme=dark] details>summary{color:#9db8ff}
 details>summary::before{content:"▸";display:inline-block;margin-right:7px;transition:transform .15s;color:var(--acc2)}
 details[open]>summary::before{transform:rotate(90deg)}
-.finding{border:1px solid var(--line);border-radius:9px;padding:9px 12px;margin:7px 0;background:#fbfcfe}
+.finding{border:1px solid var(--line);border-radius:9px;padding:9px 12px;margin:7px 0;background:var(--card2)}
+.finding.weakrow{border-left:4px solid var(--err)}
 .finding .ft{font-weight:700;font-size:13px}
 .finding p{margin:5px 0 0;font-size:12.5px;color:#3a4a6b}
+html[data-theme=dark] .finding p{color:#a9b6d8}
 .finding p .lbl{color:var(--mut);font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
 .fkv{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;font-size:12px;margin-top:7px}
 .fkv .k{color:var(--mut);font-family:var(--mono)}
 .failbox{border:1px solid #f3c2c2;border-left:5px solid var(--err);border-radius:9px;background:var(--errbg);padding:10px 14px;margin:8px 0}
 .failbox .ft{font-weight:700} .failbox .fm{font-family:var(--mono);font-size:12px;white-space:pre-wrap;word-break:break-word;margin-top:4px}
-.toolbar{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
-.toolbar input[type=search]{padding:7px 12px;border:1px solid var(--line);border-radius:8px;font-size:13px;width:260px;background:var(--card)}
+.toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.toolbar input[type=search],.toolbar select{padding:7px 12px;border:1px solid var(--line);border-radius:8px;font-size:13px;background:var(--card);color:var(--ink)}
+.toolbar input[type=search]{width:230px}
 .btn{font-size:12px;font-weight:700;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer;color:var(--ink)}
-.btn:hover{background:#eef2fb}
+.btn:hover{background:var(--chbg)}
+.btn.on{background:#dfe8ff;border-color:#b9cbff;color:#1d4ed8}
+html[data-theme=dark] .btn.on{background:#233058;color:#9db8ff}
+.cbx{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mut)}
+#fcount{font-size:12px;color:var(--mut);font-family:var(--mono);margin-left:auto}
+.weakitem{border:1px solid #f3c2c2;border-left:5px solid var(--err);border-radius:9px;background:var(--errbg);padding:9px 13px;margin:8px 0}
+html[data-theme=dark] .weakitem,html[data-theme=dark] .failbox{border-color:#6e2a2e}
+.weakitem .wt{font-weight:700;font-size:13px}
+.weakitem .svc{font-family:var(--mono);font-size:11.5px;background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 7px}
+.weakitem .wd{font-size:12.5px;color:#3a4a6b;margin-top:4px}
+html[data-theme=dark] .weakitem .wd{color:#a9b6d8}
 .gls{columns:2;column-gap:28px;font-size:12.5px}
 .gls dt{font-family:var(--mono);font-weight:700;color:#2b4a7a;margin-top:6px;break-inside:avoid}
+html[data-theme=dark] .gls dt{color:#9db8ff}
 .gls dd{margin:0 0 6px;color:#3a4a6b;break-inside:avoid}
-footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:var(--mut);font-size:12px}
-@media(max-width:700px){.grid{grid-template-columns:1fr}.gls{columns:1}h1{font-size:24px}}
-@media print{.toolbar,.btn{display:none}details:not([open])>*{display:block}details>summary{display:none}}
+html[data-theme=dark] .gls dd{color:#a9b6d8}
+footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:var(--mut);font-size:12px}
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);background:var(--tipbg);color:#e8ecf8;
+  font-size:12.5px;font-weight:700;padding:8px 16px;border-radius:999px;opacity:0;transition:.18s;pointer-events:none;z-index:99}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#totop{position:fixed;right:22px;bottom:22px;display:none;z-index:90}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.toc{position:static;display:flex;flex-wrap:wrap;gap:2px;max-height:none}
+  .toc .t{width:100%}.toc .nf{display:none}.gls{columns:1}h1{font-size:24px}}
+@media print{.toolbar,.btn,.toc,#totop,#toast,.hdrbtns{display:none}.layout{grid-template-columns:1fr}details{display:block}}
 </style>
 </head>
 <body>
@@ -143,14 +185,18 @@ footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:v
 {% set prose_keys = ['rationale','reason','detail','remediation','recommended_action','evidence','description'] %}
 {% set chip_keys  = ['classification','status','tier','floor_met','kills_pqc','weak_256','accepted_now','non_nist','class','capable','sig_alg_evidence','session_connection'] %}
 
+{% macro is_weak(f) -%}
+  {{- f.get('weak_256') or f.get('floor_met') is sameas false or f.get('classification') == 'quantum_vulnerable' -}}
+{%- endmacro %}
+
 {% macro finding(f) %}
-<div class="finding">
+<div class="finding{{ ' weakrow' if is_weak(f) == 'True' }}" data-cls="{{ f.get('classification','') }}" data-weak="{{ 1 if is_weak(f) == 'True' else 0 }}">
   {%- set ns = namespace(title=None) -%}
   {%- for tk in title_keys -%}
     {%- if ns.title is none and f.get(tk) not in (none, '', [], {}) -%}{% set ns.title = f.get(tk) %}{% endif -%}
   {%- endfor -%}
   <div class="ft">{{ ns.title if ns.title is not none else (f.get('domain','finding') ~ ' finding') }}
-    {%- for ck in chip_keys if f.get(ck) is not none and f.get(ck) is not mapping and f.get(ck) is not iterable or (f.get(ck) is string) -%}
+    {%- for ck in chip_keys -%}
       {%- set cv = f.get(ck) -%}
       {%- if cv is not none and cv is not mapping and (cv is string or cv is sameas true or cv is sameas false) %}
         {%- if cv is sameas true or cv is sameas false -%}
@@ -186,7 +232,7 @@ footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:v
 {% endmacro %}
 
 <header class="band"><div class="wrap">
-  <div class="kicker">Post-Quantum Cryptography · Conversion Report</div>
+  <div class="kicker">PQC Migration Report</div>
   <h1>{{ host }}</h1>
   <div class="meta">
     playbook <code>{{ playbook }}</code> · generated <code>{{ generated }}</code> · schema <code>{{ schema }}</code>
@@ -198,11 +244,30 @@ footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:v
     <span class="pill {{ 'ready' if cnsa2_ready else 'notready' }} tip" tabindex="0" data-tip="{{ glossary.get('cnsa2_ready') }}">
       CNSA&nbsp;2.0&nbsp;{{ 'ready' if cnsa2_ready else 'not ready' }}</span>{% endif %}
     {%- if strict %}<span class="pill">strict&nbsp;mode</span>{% endif %}
+    {%- if weak %}<a href="#weak" style="text-decoration:none"><span class="pill weakn tip" tabindex="0" data-tip="{{ glossary.get('sub-floor') }}">{{ weak | length }} sub-floor</span></a>{% endif %}
+    <span class="hdrbtns">
+      <button class="hdrbtn" id="theme" title="Toggle dark/light theme">theme</button>
+      <button class="hdrbtn" id="dljson" title="Download the underlying JSON report">Download JSON</button>
+    </span>
   </div>
 </div></header>
 
-<div class="wrap">
+<div class="wrap layout">
 
+<nav class="toc" aria-label="Report sections">
+  <div class="t">Sections</div>
+  <a href="#host-sec"><span class="dot applied"></span>host</a>
+  <a href="#weak"><span class="dot {{ 'skipped' if weak else 'applied' }}"></span>sub-floor <span class="nf">{{ weak | length }}</span></a>
+  <a href="#domains"><span class="dot applied"></span>domains <span class="nf">{{ domains | length }}</span></a>
+  {%- if failures %}<a href="#failures"><span class="dot skipped"></span>failures <span class="nf">{{ failures | length }}</span></a>{% endif %}
+  <a href="#glossary"><span class="dot applied"></span>glossary</a>
+  <div class="t">Domains</div>
+  {%- for d in domains %}
+  <a href="#dom-{{ d.name }}"><span class="dot {{ d.status }}"></span>{{ d.name }}<span class="nf">{{ d.findings | length }}</span></a>
+  {%- endfor %}
+</nav>
+
+<main>
 <div class="stats">
   <div class="stat good"><b>{{ stats.get('ok', 0) }}</b><span>ok</span></div>
   <div class="stat"><b>{{ stats.get('changed', 0) }}</b><span>changed</span></div>
@@ -213,7 +278,31 @@ footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:v
   <div class="stat"><b>{{ stats.get('ignored', 0) }}</b><span>ignored</span></div>
 </div>
 
-<section>
+{%- if weak %}
+<section id="weak">
+  <h2><span class="tip" tabindex="0" data-tip="{{ glossary.get('sub-floor') }}">Sub-floor cryptography</span>
+    <span class="cnt">{{ weak | length }} finding{{ 's' if weak | length != 1 }} below the P-384 floor</span></h2>
+  {%- for w in weak %}
+  <div class="weakitem">
+    <span class="weakitem domchip"><span class="chip">{{ w.domain }}</span></span>
+    {%- if w.service %}<span class="svc tip" tabindex="0" data-tip="Service / surface this cipher relates to">{{ w.service }}</span>{% endif %}
+    <span class="wt">
+      {%- set wf = w.finding -%}
+      {{ wf.get('kex') or wf.get('hostkey_algo') or wf.get('algorithm') or wf.get('component') or wf.get('name') or wf.get('type') or 'weak crypto' }}
+      {%- for ck in ['weak_256','floor_met','classification','kills_pqc'] -%}
+        {%- set cv = wf.get(ck) -%}
+        {%- if cv is sameas true %}<span class="chip bad tip" tabindex="0" data-tip="{{ glossary.get(ck, ck) }}">{{ ck }}</span>
+        {%- elif cv is sameas false and ck == 'floor_met' %}<span class="chip bad tip" tabindex="0" data-tip="{{ glossary.get('floor_met') }}">floor not met</span>
+        {%- elif cv is string and cv not in ('', none) %}<span class="st {{ cv }} tip" tabindex="0" data-tip="{{ glossary.get(cv, cv) }}">{{ cv | replace('_',' ') }}</span>{% endif -%}
+      {%- endfor -%}
+    </span>
+    {%- if w.detail %}<div class="wd">{{ w.detail }}</div>{% endif %}
+  </div>
+  {%- endfor %}
+</section>
+{%- endif %}
+
+<section id="host-sec">
   <h2>Host</h2>
   <div class="grid">
     <div class="card">{{ kv_table(system) }}</div>
@@ -227,16 +316,33 @@ footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:v
   </div>
 </section>
 
-<section>
+<section id="domains">
   <h2>Pipeline domains <span class="cnt">{{ domains | length }}</span></h2>
   <div class="toolbar">
-    <input type="search" id="q" placeholder="Filter findings… (e.g. mlkem, ed25519, quantum_vulnerable)" oninput="filt()">
-    <button class="btn" onclick="setAll(true)">Expand all</button>
-    <button class="btn" onclick="setAll(false)">Collapse all</button>
+    <span id="fchips">
+      <button class="btn on" data-dfilter="all">all</button>
+      <button class="btn" data-dfilter="applied">applied</button>
+      <button class="btn" data-dfilter="skipped">skipped</button>
+      <button class="btn" data-dfilter="not_present">not present</button>
+      <button class="btn" data-dfilter="findings">has findings</button>
+    </span>
+    <input type="search" id="q" placeholder="Filter findings… ( / )" >
+    <select id="cls" title="Finding classification filter">
+      <option value="">all classes</option>
+      <option value="quantum_vulnerable">quantum vulnerable</option>
+      <option value="classical_only">classical only</option>
+      <option value="pqc_capable">pqc capable</option>
+      <option value="hybrid_capable">hybrid capable</option>
+      <option value="unknown">unknown</option>
+    </select>
+    <label class="cbx"><input type="checkbox" id="issues"> issues only</label>
+    <button class="btn" onclick="setAll(true)">Expand</button>
+    <button class="btn" onclick="setAll(false)">Collapse</button>
+    <span id="fcount"></span>
   </div>
   <div class="grid">
     {%- for d in domains %}
-    <div class="card" id="dom-{{ d.name }}">
+    <div class="card" id="dom-{{ d.name }}" data-status="{{ d.status }}" data-nf="{{ d.findings | length }}">
       <h3><span class="tip" tabindex="0" data-tip="{{ glossary.get(d.name, d.name) }}">{{ d.name }}</span>{{ badge(d.status) }}</h3>
       {%- if d.capable is mapping %}
       <div style="margin-bottom:8px">
@@ -261,7 +367,7 @@ footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:v
 </section>
 
 {%- if failures %}
-<section>
+<section id="failures">
   <h2>Task failures <span class="cnt">{{ failures | length }}</span></h2>
   {%- for f in failures %}
   <div class="failbox"><div class="ft">{{ f.task }}{{ ' (ignored)' if f.ignore_errors }}</div><div class="fm">{{ f.msg }}</div></div>
@@ -269,7 +375,7 @@ footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:v
 </section>
 {%- endif %}
 
-<section>
+<section id="glossary">
   <h2>Glossary</h2>
   <dl class="gls">
     {%- for term, dfn in glossary | dictsort %}
@@ -281,26 +387,121 @@ footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:v
 <footer>
   {{ generator }} · {{ schema }} · rendered {{ generated }} UTC.<br>
   Reports are per-run snapshots: dry-run reports describe what a conversion <em>would</em> change, apply reports what it did.
-  Cross-check live negotiation per the verify phase (<code style="font-family:var(--mono)">openssl s_client -groups</code>, <code style="font-family:var(--mono)">ssh -vvv</code>) — never assume from config alone.
+  Cross-check live negotiation per the verify phase (<code class="alg">openssl s_client -groups</code>, <code class="alg">ssh -vvv</code>) — never assume from config alone.
+  Keys: <b>/</b> search · <b>e</b> expand · <b>c</b> collapse · <b>t</b> theme.
 </footer>
-
+</main>
 </div>
+
+<div id="toast"></div>
+<button class="btn" id="totop" title="Back to top">↑ top</button>
+<script type="application/json" id="report-data" data-file="pqc-report-{{ host }}-{{ playbook }}-{{ generated | replace(':','') | replace('-','') }}.json">{{ (payload | tojson) | replace("<", "\\u003c") | replace(">", "\\u003e") | safe }}</script>
 <script>
-function setAll(open){document.querySelectorAll('details').forEach(d=>d.open=open)}
-function filt(){
-  var q=document.getElementById('q').value.toLowerCase();
-  document.querySelectorAll('.finding').forEach(function(el){
-    el.style.display=el.textContent.toLowerCase().includes(q)?'':'none';
+(function(){
+"use strict";
+var doc=document, html=doc.documentElement;
+function qa(s,c){return (c||doc).querySelectorAll(s)}
+function q(s,c){return (c||doc).querySelector(s)}
+
+/* theme */
+var tbtn=doc.getElementById('theme');
+function theme(t){html.setAttribute('data-theme',t);tbtn.textContent=t==='dark'?'light mode':'dark mode';try{localStorage.setItem('pqc-theme',t)}catch(e){}}
+var cur='light';try{cur=localStorage.getItem('pqc-theme')}catch(e){}
+if(!cur){cur=(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light'}
+theme(cur);
+tbtn.onclick=function(){theme(html.getAttribute('data-theme')==='dark'?'light':'dark')};
+
+/* toast + copy */
+var toast=doc.getElementById('toast'),tt=null;
+function note(m){toast.textContent=m;toast.classList.add('show');clearTimeout(tt);tt=setTimeout(function(){toast.classList.remove('show')},1100)}
+function copyText(s){if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(function(){note('copied')},function(){legacy(s)})}else{legacy(s)}}
+function legacy(s){var ta=doc.createElement('textarea');ta.value=s;doc.body.appendChild(ta);ta.select();try{doc.execCommand('copy');note('copied')}catch(e){note('copy failed')}doc.body.removeChild(ta)}
+doc.addEventListener('click',function(e){
+  var t=e.target.closest('code.alg,.copyable,.kv td:last-child,.fkv span:nth-child(2n)');
+  if(!t)return;var s=(t.innerText||'').trim();if(!s||s.length>800)return;copyText(s);
+});
+
+/* domain card filter */
+qa('[data-dfilter]').forEach(function(b){b.onclick=function(){
+  qa('[data-dfilter]').forEach(function(x){x.classList.remove('on')});b.classList.add('on');
+  var v=b.getAttribute('data-dfilter');
+  qa('.card[id^=dom-]').forEach(function(c){
+    var st=c.getAttribute('data-status'),nf=+c.getAttribute('data-nf');
+    c.style.display=(v==='all'||(v==='findings'&&nf>0)||st===v)?'':'none';
   });
-  document.querySelectorAll('details').forEach(function(d){
+  qa('.toc a[href^="#dom-"]').forEach(function(a){
+    var id=a.getAttribute('href').slice(1),c=doc.getElementById(id);
+    a.style.opacity=(c&&c.style.display==='none')?'.4':'';
+  });
+}});
+
+/* findings filter */
+var si=doc.getElementById('q'),cs=doc.getElementById('cls'),is=doc.getElementById('issues');
+function ffilt(){
+  var nd=(si.value||'').toLowerCase(),cv=cs.value,io=is.checked,shown=0,total=0;
+  qa('.finding').forEach(function(el){total++;
+    var cl=el.getAttribute('data-cls')||'',wk=el.getAttribute('data-weak')==='1';
+    var ok=(!nd||el.textContent.toLowerCase().indexOf(nd)>=0)&&(!cv||cl===cv)&&(!io||wk||cl==='quantum_vulnerable');
+    el.style.display=ok?'':'none';if(ok)shown++;
+  });
+  qa('.card[id^=dom-] details').forEach(function(d){
     var any=[].some.call(d.querySelectorAll('.finding'),function(e){return e.style.display!=='none'});
-    d.style.display=(q&&!any)?'none':'';
+    d.style.display=any?'':'none';if(nd||cv||io)d.open=any;
   });
-  document.querySelectorAll('.card[id^=dom-]').forEach(function(c){
-    var det=c.querySelector('details');
-    c.style.display=(q&&det&&det.style.display==='none')?'none':'';
+  qa('.card[id^=dom-]').forEach(function(c){
+    var det=q('details',c);if(!det)return;
+    if((nd||cv||io)&&det.style.display==='none')c.style.display='none';
   });
+  doc.getElementById('fcount').textContent=shown+' / '+total+' findings';
 }
+si.addEventListener('input',ffilt);cs.addEventListener('change',ffilt);is.addEventListener('change',ffilt);
+ffilt();
+
+/* expand / collapse */
+window.setAll=function(o){qa('.card[id^=dom-] details').forEach(function(d){d.open=o})};
+
+/* auto-open cards containing critical findings */
+qa('.card[id^=dom-] details').forEach(function(d){
+  if(d.querySelector('.finding.weakrow'))d.open=true;
+});
+
+/* download embedded JSON */
+doc.getElementById('dljson').onclick=function(){
+  var el=doc.getElementById('report-data');
+  var blob=new Blob([el.textContent],{ 'type':'application/json' });
+  var a=doc.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download=el.getAttribute('data-file')||'pqc-report.json';
+  doc.body.appendChild(a);a.click();doc.body.removeChild(a);
+  setTimeout(function(){URL.revokeObjectURL(a.href)},400);note('downloaded');
+};
+
+/* toc active-section highlight */
+if('IntersectionObserver' in window){
+  var links=qa('.toc a'),byId={};
+  links.forEach(function(a){byId[a.getAttribute('href').slice(1)]=a});
+  var io=new IntersectionObserver(function(es){
+    es.forEach(function(e){
+      if(e.isIntersecting){links.forEach(function(a){a.classList.remove('on')});
+        var a=byId[e.target.id];if(a)a.classList.add('on')}
+    });
+  },{ 'rootMargin':'-30% 0px -60% 0px' });
+  qa('section[id],.card[id^=dom-]').forEach(function(el){io.observe(el)});
+}
+
+/* back to top */
+var bt=doc.getElementById('totop');
+window.addEventListener('scroll',function(){bt.style.display=(window.scrollY>600)?'block':'none'},{ 'passive':true });
+bt.onclick=function(){window.scrollTo(0,0)};
+
+/* keyboard shortcuts */
+doc.addEventListener('keydown',function(e){
+  if(e.target.matches('input,select,textarea'))return;
+  if(e.key==='/'){e.preventDefault();si.focus()}
+  else if(e.key==='e'){setAll(true)}
+  else if(e.key==='c'){setAll(false)}
+  else if(e.key==='t'){tbtn.click()}
+});
+})();
 </script>
 </body>
 </html>

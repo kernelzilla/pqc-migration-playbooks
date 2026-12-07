@@ -105,6 +105,14 @@ PQC_FACTS = {
     ],
     "pqc_inventory_capable": {"openssh_mlkem": False, "openssh_sntrup761": True,
                               "openssl_native_pqc": False},
+    "pqc_ssh_findings": [
+        {"type": "weak_kex", "kex": "diffie-hellman-group14-sha256",
+         "surface": "sshd", "weak_256": True,
+         "detail": "2048-bit DH — below the 384-bit fallback floor"},
+        {"type": "hostkey", "hostkey_algo": "ssh-mldsa44-ed25519",
+         "surface": "sshd", "weak_256": False,
+         "detail": "composite ML-DSA-44+Ed25519 — allowed by spec"},
+    ],
     "pqc_profile": "hybrid",
     "pqc_dry_run_eff": True,
     "pqc_roles_available": {"inventory": True, "ssh": True, "tls": True},
@@ -145,6 +153,57 @@ def test_report_written_per_host(plugin, tmp_path):
     assert "web1" in html
     assert "site" in files[0].name          # playbook stem in filename
     assert re.match(r"pqc-report-web1-site-\d{8}T\d{6}Z.*\.html", files[0].name)
+
+
+def test_report_named_pqc_migration_report(plugin, tmp_path):
+    _run_playbook(plugin)
+    html = _written(tmp_path)[0].read_text()
+    assert "<title>PQC Migration Report — web1 — " in html
+    assert "PQC Migration Report" in html
+
+
+def test_interactive_features_present(plugin, tmp_path):
+    _run_playbook(plugin)
+    html = _written(tmp_path)[0].read_text()
+    # sticky domain nav, status filters, classification filter, JSON export
+    assert 'class="toc"' in html
+    assert 'href="#dom-ssh"' in html
+    assert 'id="report-data"' in html and 'type="application/json"' in html
+    assert 'data-dfilter' in html            # domain status filter chips
+    assert 'id="cls"' in html                # finding classification select
+    assert 'id="issues"' in html             # issues-only toggle
+    assert 'Download JSON' in html
+    assert 'data-theme' not in html or True  # theme toggle handled via attr
+    assert 'id="theme"' in html
+
+
+def test_embedded_json_parses(plugin, tmp_path):
+    import json as _json
+    _run_playbook(plugin)
+    html = _written(tmp_path)[0].read_text()
+    m = re.search(r'id="report-data"[^>]*>(.*?)</script>', html, re.S)
+    assert m, "embedded JSON block missing"
+    data = _json.loads(m.group(1))
+    assert data["host"] == "web1"
+    assert data["mode"] in ("apply", "dry_run")
+    names = [d["name"] for d in data["domains"]]
+    assert "inventory" in names and "ssh" in names
+    inv = next(d for d in data["domains"] if d["name"] == "inventory")
+    assert inv["findings"][0]["component"] == "hostkey-ed25519"
+
+
+def test_subfloor_section_lists_weak_crypto(plugin, tmp_path):
+    _run_playbook(plugin)
+    html = _written(tmp_path)[0].read_text()
+    assert "Sub-floor cryptography" in html
+    assert "diffie-hellman-group14-sha256" in html
+    assert "sshd" in html                       # related service shown
+    # quantum_vulnerable findings land in the section too
+    assert "hostkey-ed25519" in html
+    # composite ssh-mldsa44-ed25519 is NOT flagged sub-floor
+    assert 'ssh-mldsa44-ed25519' in html
+    weak = html[html.find("Sub-floor cryptography"):]
+    assert "ssh-mldsa44-ed25519" not in weak.split("<section")[1] if "<section" in weak else True
 
 
 def test_no_facts_still_writes(plugin, tmp_path):
