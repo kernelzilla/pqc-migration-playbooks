@@ -1,0 +1,108 @@
+---
+# stunnel: version floor in the global section (before the first
+# [service] block). sslVersionMin/sslVersionMax require stunnel >=5.56
+# built against OpenSSL >=1.1.0 — preferred over disabling individual
+# protocol versions via `options = NO_TLSvX` (upstream recommendation).
+# ciphers/ciphersuites stay operator-owned — finding only. KEX groups
+# ride on system openssl.cnf Groups — stunnel's `curves =` is TLS1.2-era
+# and left alone (finding).
+
+- name: Enumerate stunnel config files
+  ansible.builtin.shell: >-
+    for f in {{ [pqc_tls_stunnel_conf | default('')] | reject('equalto', '') | list | join(' ') }}
+    /etc/stunnel/stunnel.conf /etc/stunnel4/*.conf
+    /usr/local/etc/stunnel.conf /usr/local/etc/stunnel/stunnel.conf
+    /usr/pkg/etc/stunnel/stunnel.conf ; do
+    [ -f "$f" ] && echo "$f"; done
+  register: pqc_tls_stunnel_files
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Parse stunnel version and linked OpenSSL
+  ansible.builtin.set_fact:
+    pqc_tls_stunnel_version: >-
+      {{ (pqc_tls_capable.stunnel.build_info | default('')
+          | regex_search('stunnel\s+([0-9]+\.[0-9]+)', '\1') | default([], true)
+          | first | default(''))
+         | default('', true) }}
+    pqc_tls_stunnel_ossl11: >-
+      {{ (pqc_tls_capable.stunnel.linked_libs | default('')
+          | regex_search('libssl\.so\.(3|1\.1)\b') is not none)
+         or (pqc_tls_capable.stunnel.build_info | default('')
+             | regex_search('OpenSSL (1\.1|3\.)') is not none) }}
+    pqc_tls_stunnel_minver: >-
+      {{ 'TLSv1.2' if pqc_tls_allow_tls12 | bool else 'TLSv1.3' }}
+
+- name: Skip stunnel writes when no PQC-capable TLS path exists
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'stunnel', 'type': 'capability', 'action': 'skip', 'detail': 'capability=' ~ (pqc_tls_capable.stunnel.capability
+      | default('skip')) ~ ' — no OpenSSL-managed TLS path for PQC groups'}] }}"
+  when: pqc_tls_capable.stunnel.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Fail on incapable stunnel under strict mode
+  ansible.builtin.fail:
+    msg: >-
+      pqc_strict: stunnel capability={{ pqc_tls_capable.stunnel.capability | default('skip') }}
+      — cannot enforce PQC TLS policy.
+  when:
+    - pqc_strict | bool
+    - pqc_tls_capable.stunnel.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Record missing-config finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'stunnel', 'type': 'config', 'action': 'skip', 'detail': 'no stunnel.conf found at standard paths'}] }}"
+  when: pqc_tls_stunnel_files.stdout_lines | default([]) | length == 0
+
+- name: Audit stunnel TLS directives per config file
+  ansible.builtin.shell: "grep -nE '^\\s*(options|sslVersion|ciphers|ciphersuites|curves)\\s*=' {{ item | quote }} || true"
+  register: pqc_tls_stunnel_audit
+  loop: "{{ pqc_tls_stunnel_files.stdout_lines | default([]) }}"
+  changed_when: false
+  check_mode: false
+
+- name: Record cipher/curve findings (operator-owned)
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'stunnel', 'type': 'cipher_list', 'action': 'note', 'detail': item.0.item ~ ':' ~ item.1 ~ ' — ciphers/ciphersuites/curves
+      stay operator-owned; TLS 1.3 suites are safe by default'}] }}"
+  loop: "{{ pqc_tls_stunnel_audit.results | default([]) | subelements('stdout_lines', skip_missing=true) | selectattr(1, 'search', 'ciphers|ciphersuites|curves')
+    | list }}"
+
+- name: Apply stunnel version floor per config file
+  when:
+    - pqc_tls_stunnel_files.stdout_lines | default([]) | length > 0
+    - pqc_tls_capable.stunnel.capability | default('skip') not in ['skip', 'runtime_floor']
+    - not (pqc_dry_run | bool)
+  block:
+    - name: Write sslVersionMin (stunnel >=5.56 + OpenSSL >=1.1.0)
+      ansible.builtin.blockinfile:
+        path: "{{ item }}"
+        marker: "; {mark} ANSIBLE MANAGED pqc version floor"
+        insertbefore: "^\\s*\\["
+        backup: true
+        block: |
+          ; RFC 10024 hybrid-capable floor — TLS 1.3 only
+          sslVersionMin = {{ pqc_tls_stunnel_minver }}
+      loop: "{{ pqc_tls_stunnel_files.stdout_lines | default([]) }}"
+      when:
+        - pqc_tls_stunnel_version | length > 0
+        - pqc_tls_stunnel_version is version('5.56', '>=')
+        - pqc_tls_stunnel_ossl11 | bool
+      notify: Validate and reload stunnel
+
+    - name: Fall back to options=NO_TLSvX on old stunnel/OpenSSL
+      ansible.builtin.blockinfile:
+        path: "{{ item }}"
+        marker: "; {mark} ANSIBLE MANAGED pqc version floor"
+        insertbefore: "^\\s*\\["
+        backup: true
+        block: |
+          ; Legacy floor — sslVersionMin unavailable (stunnel <5.56
+          ; or OpenSSL <1.1.0); disable protocol versions individually.
+          options = NO_TLSv1
+          options = NO_TLSv1.1
+          {{ '' if pqc_tls_allow_tls12 | bool else 'options = NO_TLSv1.2' }}
+      loop: "{{ pqc_tls_stunnel_files.stdout_lines | default([]) }}"
+      when:
+        - pqc_tls_stunnel_version | length == 0 or pqc_tls_stunnel_version is version('5.56', '<') or not (pqc_tls_stunnel_ossl11 | bool)
+      notify: Validate and reload stunnel

@@ -1,0 +1,116 @@
+---
+# ProFTPD: mod_tls floor. TLSProtocol/TLSRenegotiate are "server config"
+# context only — a dedicated <IfModule mod_tls.c> block appended at EOF
+# carries the floor and wins over earlier global settings (last match
+# wins). Debian ships TLS config in /etc/proftpd/tls.conf; prefer that
+# file when proftpd.conf includes it. mod_tls disabled = operator
+# choice → finding, never enable it for them. KEX groups ride on
+# system openssl.cnf Groups — mod_tls has no group/curve directive.
+
+- name: Stat proftpd.conf candidate paths
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: >-
+    {{ ([pqc_tls_proftpd_conf | default('')] | reject('equalto', '') | list)
+       + ['/etc/proftpd/proftpd.conf', '/etc/proftpd.conf',
+          '/usr/local/etc/proftpd.conf', '/usr/pkg/etc/proftpd.conf'] }}
+  register: pqc_tls_proftpd_stat
+  changed_when: false
+  check_mode: false
+
+- name: Resolve proftpd.conf path
+  ansible.builtin.set_fact:
+    pqc_tls_proftpd_cfg_path: >-
+      {{ pqc_tls_proftpd_stat.results
+         | selectattr('stat.exists')
+         | map(attribute='stat.path') | first | default('') }}
+
+- name: Stat Debian tls.conf drop file
+  ansible.builtin.stat:
+    path: /etc/proftpd/tls.conf
+  register: pqc_tls_proftpd_tlsconf
+  changed_when: false
+  check_mode: false
+
+- name: Check whether proftpd.conf includes tls.conf
+  ansible.builtin.shell: "grep -nE '^\\s*Include\\s+.*tls\\.conf' {{ pqc_tls_proftpd_cfg_path | quote }} || true"
+  register: pqc_tls_proftpd_include
+  changed_when: false
+  check_mode: false
+  when: pqc_tls_proftpd_cfg_path != ''
+
+- name: Resolve mod_tls write target
+  ansible.builtin.set_fact:
+    pqc_tls_proftpd_tls_path: >-
+      {{ '/etc/proftpd/tls.conf'
+         if (pqc_tls_proftpd_tlsconf.stat.exists | default(false)
+             and pqc_tls_proftpd_cfg_path != ''
+             and pqc_tls_proftpd_include.stdout | default('') | length > 0)
+         else pqc_tls_proftpd_cfg_path }}
+
+- name: Skip proftpd writes when no PQC-capable TLS path exists
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'proftpd', 'type': 'capability', 'action': 'skip', 'detail': 'capability=' ~ (pqc_tls_capable.proftpd.capability
+      | default('skip')) ~ ' — no OpenSSL-managed TLS path for PQC groups'}] }}"
+  when: pqc_tls_capable.proftpd.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Fail on incapable proftpd under strict mode
+  ansible.builtin.fail:
+    msg: >-
+      pqc_strict: proftpd capability={{ pqc_tls_capable.proftpd.capability | default('skip') }}
+      — cannot enforce PQC TLS policy.
+  when:
+    - pqc_strict | bool
+    - pqc_tls_capable.proftpd.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Record missing-config finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'proftpd', 'type': 'config', 'action': 'skip', 'detail': 'no proftpd.conf found at standard paths'}] }}"
+  when: pqc_tls_proftpd_tls_path == ''
+
+- name: Audit mod_tls directives
+  ansible.builtin.shell: "grep -nE '^\\s*#?\\s*(TLSEngine|TLSProtocol|TLSRenegotiate|TLSRSACertificate|TLSCertificate)|<IfModule\\s+mod_tls' {{ pqc_tls_proftpd_tls_path
+    | quote }} {{ '/etc/proftpd/tls.conf' if pqc_tls_proftpd_tls_path != '/etc/proftpd/tls.conf' else '' }} 2>/dev/null || true"
+  register: pqc_tls_proftpd_audit
+  changed_when: false
+  check_mode: false
+  when: pqc_tls_proftpd_tls_path != ''
+
+- name: Record mod_tls findings
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'proftpd', 'type': 'mod_tls', 'action': 'note', 'detail': item}] }}"
+  loop: "{{ pqc_tls_proftpd_audit.stdout_lines | default([]) | select('search', 'TLSProtocol|TLSRenegotiate') | list }}"
+  when: pqc_tls_proftpd_tls_path != ''
+
+- name: Record mod_tls-disabled finding (operator choice)
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'proftpd', 'type': 'mod_tls', 'action': 'skip', 'detail': 'no <IfModule mod_tls.c> block or TLSEngine on
+      found — FTP-TLS is an operator choice; enabling it requires site cert paths this role must not guess'}] }}"
+  when:
+    - pqc_tls_proftpd_tls_path != ''
+    - pqc_tls_proftpd_audit.stdout | default('') is not search('TLSEngine\s+on|IfModule\s+mod_tls')
+
+- name: Apply mod_tls floor (appended IfModule block wins)
+  when:
+    - pqc_tls_proftpd_tls_path != ''
+    - pqc_tls_capable.proftpd.capability | default('skip') not in ['skip', 'runtime_floor']
+    - pqc_tls_proftpd_audit.stdout | default('') is search('TLSEngine\s+on|IfModule\s+mod_tls')
+    - not (pqc_dry_run | bool)
+  block:
+    - name: Write idempotent mod_tls floor block
+      ansible.builtin.blockinfile:
+        path: "{{ pqc_tls_proftpd_tls_path }}"
+        marker: "# {mark} ANSIBLE MANAGED pqc mod_tls floor"
+        backup: true
+        block: |
+          <IfModule mod_tls.c>
+            TLSEngine on
+            TLSProtocol {{ 'TLSv1.2 TLSv1.3' if pqc_tls_allow_tls12 | bool else 'TLSv1.3' }}
+            TLSRenegotiate none
+          </IfModule>
+      notify: Validate and reload proftpd
+
+    - name: Record floor-applied finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'proftpd', 'type': 'min_version', 'action': 'set', 'detail': 'appended managed <IfModule mod_tls.c>
+          block: TLSProtocol ' ~ ('TLSv1.2 TLSv1.3' if pqc_tls_allow_tls12 | bool else 'TLSv1.3') ~ ', TLSRenegotiate none in ' ~ pqc_tls_proftpd_tls_path}] }}"

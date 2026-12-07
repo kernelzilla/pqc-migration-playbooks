@@ -85,7 +85,7 @@ add_finding() {
 }
 
 probe() { # probe name cmd...  -> prints stdout or nothing
-  name=$1; shift
+  shift
   if have "$1" 2>/dev/null || [ -x "$1" ]; then
     "$@" 2>/dev/null | head -3
   fi

@@ -1,0 +1,162 @@
+---
+# Pure-FTPd: pure-ftpd.conf has NO min-TLS-version directive — do not
+# guess one into the config. Real knobs: `TLS` (0=off, 1=accept both,
+# 2=refuse cleartext), `TLSCipherSuite`, `CertFile`/`CertFileAndKey`.
+# Modern pure-ftpd (>=1.0.50 linked to current OpenSSL) negotiates
+# TLS 1.3 automatically and disables <TLS1.2 by default — the protocol
+# floor therefore rides on OpenSSL (system openssl.cnf MinProtocol/
+# Groups via openssl.yml). Debian's pure-ftpd-wrapper layout stores
+# the TLS level in /etc/pure-ftpd/conf/TLS.
+
+- name: Stat pure-ftpd.conf candidate paths
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: >-
+    {{ ([pqc_tls_pure_ftpd_conf | default('')] | reject('equalto', '') | list)
+       + ['/etc/pure-ftpd/pure-ftpd.conf', '/etc/pure-ftpd.conf',
+          '/usr/local/etc/pure-ftpd.conf', '/usr/pkg/etc/pureftpd/pure-ftpd.conf'] }}
+  register: pqc_tls_pure_ftpd_stat
+  changed_when: false
+  check_mode: false
+
+- name: Stat Debian pure-ftpd-wrapper TLS level file
+  ansible.builtin.stat:
+    path: /etc/pure-ftpd/conf/TLS
+  register: pqc_tls_pure_ftpd_wrapstat
+  changed_when: false
+  check_mode: false
+
+- name: Resolve pure-ftpd.conf path
+  ansible.builtin.set_fact:
+    pqc_tls_pure_ftpd_cfg_path: >-
+      {{ pqc_tls_pure_ftpd_stat.results
+         | selectattr('stat.exists')
+         | map(attribute='stat.path') | first | default('') }}
+
+- name: Parse pure-ftpd version
+  ansible.builtin.set_fact:
+    pqc_tls_pure_ftpd_version: >-
+      {{ (pqc_tls_capable.pure_ftpd.build_info | default('')
+          | regex_search('([0-9]+\.[0-9]+\.[0-9]+)', '\1') | default([], true)
+          | first | default(''))
+         | default('', true) }}
+
+- name: Read Debian wrapper TLS level
+  ansible.builtin.slurp:
+    path: /etc/pure-ftpd/conf/TLS
+  register: pqc_tls_pure_ftpd_wraptls
+  failed_when: false
+  when: pqc_tls_pure_ftpd_wrapstat.stat.exists | default(false)
+
+- name: Audit pure-ftpd.conf TLS directives
+  ansible.builtin.shell: "grep -nE '^\\s*#?\\s*(TLS|TLSCipherSuite|CertFile|CertFileAndKey|ExtCert)\\s' {{ pqc_tls_pure_ftpd_cfg_path | quote }} || true"
+  register: pqc_tls_pure_ftpd_audit
+  changed_when: false
+  check_mode: false
+  when: pqc_tls_pure_ftpd_cfg_path != ''
+
+- name: Compute effective TLS enforcement level
+  # grep -n output is 'N:TLS   1' — match uncommented lines only by
+  # requiring the digit immediately after the line-number colon context
+  # (commented lines carry ':#').
+  ansible.builtin.set_fact:
+    pqc_tls_pure_ftpd_tls_level: >-
+      {{ ((pqc_tls_pure_ftpd_wraptls.content | default('') | b64decode | trim)
+          if pqc_tls_pure_ftpd_wrapstat.stat.exists | default(false)
+          else (pqc_tls_pure_ftpd_audit.stdout_lines | default([], true)
+                | select('search', ':\s*TLS\s+[0-9]') | first | default('')
+                | regex_replace('^.*TLS\s+([0-9]+).*$', '\1')))
+         | default('0', true) }}
+
+- name: Skip pure-ftpd writes when no PQC-capable TLS path exists
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'pure_ftpd', 'type': 'capability', 'action': 'skip', 'detail': 'capability=' ~ (pqc_tls_capable.pure_ftpd.capability
+      | default('skip')) ~ ' — no OpenSSL-managed TLS path for PQC groups'}] }}"
+  when: pqc_tls_capable.pure_ftpd.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Fail on incapable pure-ftpd under strict mode
+  ansible.builtin.fail:
+    msg: >-
+      pqc_strict: pure_ftpd capability={{ pqc_tls_capable.pure_ftpd.capability | default('skip') }}
+      — cannot enforce PQC TLS policy.
+  when:
+    - pqc_strict | bool
+    - pqc_tls_capable.pure_ftpd.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Record missing-config finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'pure_ftpd', 'type': 'config', 'action': 'skip', 'detail': 'no pure-ftpd.conf or /etc/pure-ftpd/conf/TLS
+      found at standard paths'}] }}"
+  when:
+    - pqc_tls_pure_ftpd_cfg_path == ''
+    - not pqc_tls_pure_ftpd_wrapstat.stat.exists | default(false)
+
+- name: Record TLS-disabled finding (operator choice)
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'pure_ftpd', 'type': 'tls_required', 'action': 'note', 'detail': 'TLS level is ' ~ (pqc_tls_pure_ftpd_tls_level
+      | default('unset/0')) ~ ' — cleartext FTP is accepted; refusing cleartext is an operator choice (opt-in: pqc_tls_pure_ftpd_require_tls)'}] }}"
+  when:
+    - (pqc_tls_pure_ftpd_cfg_path != '' or pqc_tls_pure_ftpd_wrapstat.stat.exists | default(false))
+    - pqc_tls_pure_ftpd_tls_level | int < 2
+
+- name: Record no-min-version-knob finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'pure_ftpd', 'type': 'min_version', 'action': 'note', 'detail': 'pure-ftpd has no MinTLSVersion directive
+      — protocol floor comes from OpenSSL defaults; TLS 1.3 is negotiated automatically on modern builds (>=1.0.50)'}] }}"
+  when: pqc_tls_pure_ftpd_cfg_path != '' or pqc_tls_pure_ftpd_wrapstat.stat.exists | default(false)
+
+- name: Record old-pure-ftpd finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'pure_ftpd', 'type': 'min_version', 'action': 'note', 'detail': 'pure-ftpd ' ~ pqc_tls_pure_ftpd_version
+      ~ ' predates hardened TLS defaults (1.0.50) — upgrade recommended'}] }}"
+  when:
+    - pqc_tls_pure_ftpd_version | length > 0
+    - pqc_tls_pure_ftpd_version is version('1.0.50', '<')
+
+- name: Record TLSCipherSuite finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'pure_ftpd', 'type': 'cipher_list', 'action': 'note', 'detail': item ~ ' — TLSCipherSuite should remain
+      HIGH; strict mode enforces it'}] }}"
+  loop: "{{ pqc_tls_pure_ftpd_audit.stdout_lines | default([]) | select('search', 'TLSCipherSuite') | list }}"
+  when: pqc_tls_pure_ftpd_cfg_path != ''
+
+- name: Apply pure-ftpd changes
+  when:
+    - pqc_tls_capable.pure_ftpd.capability | default('skip') not in ['skip', 'runtime_floor']
+    - not (pqc_dry_run | bool)
+  block:
+    - name: Require TLS in pure-ftpd.conf layout (opt-in)
+      ansible.builtin.lineinfile:
+        path: "{{ pqc_tls_pure_ftpd_cfg_path }}"
+        regexp: "^\\s*#?\\s*TLS\\s"
+        line: "TLS                     2"
+        backup: true
+      when:
+        - pqc_tls_pure_ftpd_cfg_path != ''
+        - pqc_tls_pure_ftpd_require_tls | bool
+        - pqc_tls_pure_ftpd_tls_level | int < 2
+      notify: Validate and reload pure_ftpd
+
+    - name: Require TLS in Debian wrapper layout (opt-in)
+      ansible.builtin.copy:
+        dest: /etc/pure-ftpd/conf/TLS
+        content: "2\n"
+        mode: "0644"
+        backup: true
+      when:
+        - pqc_tls_pure_ftpd_wrapstat.stat.exists | default(false)
+        - pqc_tls_pure_ftpd_cfg_path == ''
+        - pqc_tls_pure_ftpd_require_tls | bool
+        - pqc_tls_pure_ftpd_tls_level | int < 2
+      notify: Validate and reload pure_ftpd
+
+    - name: Pin TLSCipherSuite to HIGH under strict mode
+      ansible.builtin.lineinfile:
+        path: "{{ pqc_tls_pure_ftpd_cfg_path }}"
+        regexp: "^\\s*#?\\s*TLSCipherSuite\\s"
+        line: "TLSCipherSuite          HIGH"
+        backup: true
+      when:
+        - pqc_strict | bool
+        - pqc_tls_pure_ftpd_cfg_path != ''
+      notify: Validate and reload pure_ftpd

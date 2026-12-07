@@ -5,7 +5,7 @@
 set -u
 
 EXPECT=${PQC_EXPECT_GROUP:-X25519MLKEM768}
-GROUPS=${PQC_TLS_GROUPS:-X25519MLKEM768:X25519:prime256v1:secp384r1}
+TLS_GROUPS=${PQC_TLS_GROUPS:-X25519MLKEM768:X25519:prime256v1:secp384r1}
 ALL=0
 VERBOSE=0
 
@@ -61,7 +61,7 @@ probe() { # probe group -> negotiated group or FAIL
 if [ "$ALL" = 1 ]; then
   rc_all=0
   OLDIFS=$IFS; IFS=:
-  for g in $GROUPS; do
+  for g in $TLS_GROUPS; do
     probe "$g" || rc_all=1
   done
   IFS=$OLDIFS

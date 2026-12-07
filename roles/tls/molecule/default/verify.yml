@@ -1,8 +1,44 @@
 ---
 - name: Verify — tls role results registered, no daemon stranded
   hosts: all
-  gather_facts: false
+  gather_facts: true
+  vars:
+    # Installed by converge pre_tasks — must be detected.
+    pqc_mol_expected_daemons: [nginx, postgres, redis, dovecot, unbound]
+    pqc_mol_expected_runtime: [rsyslog]
   tasks:
+    # set_facts from the converge run do NOT persist into the verifier
+    # playbook, so detection + port-probe verification + registration are
+    # re-run here (read-only probes; no config writes). This also makes
+    # the verify step a second, independent confirmation of the contract.
+    - name: Re-run tls detection → port probes → registration
+      block:
+        - name: Init verify-time state
+          ansible.builtin.set_fact:
+            pqc_tls_capable: {}
+            pqc_tls_findings: []
+            pqc_verify_results: {}
+
+        - name: Detection pass
+          ansible.builtin.include_role:
+            name: tls
+            tasks_from: detect
+
+        - name: Profile resolution (effective group list for probes)
+          ansible.builtin.include_role:
+            name: tls
+            tasks_from: profile
+
+        - name: Negotiated-group port probes
+          ansible.builtin.include_role:
+            name: tls
+            tasks_from: verify
+
+        - name: Registration pass
+          ansible.builtin.include_role:
+            name: tls
+            tasks_from: register
+
     - name: Assert pqc_verify_results.tls was registered
       ansible.builtin.assert:
         that:
@@ -15,8 +51,153 @@
           - pqc_tls_findings is defined
         fail_msg: "pqc_tls_findings not defined"
 
+    - name: Assert installed daemon subset was detected
+      ansible.builtin.assert:
+        that:
+          - pqc_mol_expected_daemons | difference(pqc_tls_daemons_present) | length == 0
+        fail_msg: >-
+          daemons installed but not detected:
+          {{ pqc_mol_expected_daemons | difference(pqc_tls_daemons_present) }}
+          (present: {{ pqc_tls_daemons_present }})
+      when: ansible_os_family == 'Debian'
+
+    - name: Assert each detected daemon has a capability entry
+      ansible.builtin.assert:
+        that:
+          - "pqc_tls_capable[item].capability is defined"
+        fail_msg: "{{ item }} detected but has no capability classification"
+      loop: "{{ pqc_mol_expected_daemons }}"
+      when: ansible_os_family == 'Debian'
+
+    - name: Assert rsyslog classified as runtime_floor (not configured)
+      ansible.builtin.assert:
+        that:
+          - pqc_tls_capable.rsyslog.capability | default('') == 'runtime_floor'
+        fail_msg: "rsyslog should be runtime_floor, got {{ pqc_tls_capable.rsyslog.capability | default('undef') }}"
+      when:
+        - ansible_os_family == 'Debian'
+        - "'rsyslog' in pqc_tls_daemons_present"
+
+    - name: Assert OpenSSL-linked daemons are NOT runtime_floor
+      ansible.builtin.assert:
+        that:
+          - pqc_tls_capable[item].capability != 'runtime_floor'
+        fail_msg: "{{ item }} wrongly classified runtime_floor"
+      loop: "{{ pqc_mol_expected_daemons }}"
+      when: ansible_os_family == 'Debian'
+
+    # dovecot.yml stages EITHER conf.d/99-pqc.conf (preferred, sorts
+    # last) OR a managed block in dovecot.conf when conf.d is absent.
+    - name: Stat possible dovecot PQC artifacts
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/dovecot/conf.d/99-pqc.conf
+        - /etc/dovecot/dovecot.conf
+      register: pqc_mol_dovecot_stat
+      when: ansible_os_family == 'Debian'
+
+    - name: Check managed block in dovecot.conf
+      ansible.builtin.command: "grep -c 'ANSIBLE MANAGED pqc tls' /etc/dovecot/dovecot.conf"
+      changed_when: false
+      failed_when: false
+      register: pqc_mol_dovecot_marker
+      when: ansible_os_family == 'Debian'
+
+    - name: Dovecot PQC config must be staged on capable stacks
+      ansible.builtin.assert:
+        that:
+          - pqc_mol_dovecot_stat.results[0].stat.exists or (pqc_mol_dovecot_marker.stdout | int) > 0
+        fail_msg: "dovecot capable={{ pqc_tls_capable.dovecot.capability }} but neither conf.d/99-pqc.conf nor a managed block was staged"
+      when:
+        - ansible_os_family == 'Debian'
+        - pqc_tls_capable.dovecot.capability | default('skip') not in ['skip', 'runtime_floor']
+
     - name: Assert nginx was not restarted into a broken config
       ansible.builtin.command: "nginx -t"
       changed_when: false
       failed_when: false
       register: pqc_mol_nginx_t
+      when: ansible_os_family == 'Debian'
+
+    - name: nginx config must still validate
+      ansible.builtin.assert:
+        that:
+          - pqc_mol_nginx_t.rc == 0
+        fail_msg: "nginx -t failed after role run: {{ pqc_mol_nginx_t.stderr }}"
+      when: ansible_os_family == 'Debian'
+
+    - name: Dovecot effective config must still validate
+      ansible.builtin.command: "sh -c 'doveconf -n >/dev/null 2>&1'"
+      changed_when: false
+      failed_when: false
+      register: pqc_mol_doveconf
+      when: ansible_os_family == 'Debian'
+
+    - name: dovecot config must still validate
+      ansible.builtin.assert:
+        that:
+          - pqc_mol_doveconf.rc == 0
+        fail_msg: "doveconf -n failed after role run"
+      when: ansible_os_family == 'Debian'
+
+    - name: Unbound config must still validate
+      ansible.builtin.command: "unbound-checkconf"
+      changed_when: false
+      failed_when: false
+      register: pqc_mol_unbound_check
+      when: ansible_os_family == 'Debian'
+
+    - name: unbound config must still validate
+      ansible.builtin.assert:
+        that:
+          - >-
+            pqc_mol_unbound_check.rc == 0
+            or (pqc_mol_unbound_check.stderr | default('')
+               is search('auto-trust-anchor-file|root.key.*does not exist'))
+        fail_msg: "unbound-checkconf failed: {{ pqc_mol_unbound_check.stderr | default(pqc_mol_unbound_check.stdout) }}"
+      when: ansible_os_family == 'Debian'
+      # root.key is created by unbound-anchor on first service start;
+      # its absence is environmental (unbound never started), not a
+      # config defect the role introduced.
+
+    # Restart gating: pqc_tls_restart_services defaults to [] so no
+    # handler may have fired. The molecule idempotence step proves a
+    # second converge is change-free; here we additionally assert the
+    # whitelist stays empty and no service is left failed.
+    - name: Assert restart whitelist remained empty (stage-and-report)
+      ansible.builtin.assert:
+        that:
+          - (pqc_tls_restart_services | default([])) | length == 0
+        fail_msg: "scenario expected restart whitelist [] — found {{ pqc_tls_restart_services | default('undef') }}"
+
+    - name: Collect service states
+      ansible.builtin.service_facts:
+
+    - name: Assert no TLS daemon is in a failed state
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services[item ~ '.service'].state | default('') != 'failed'
+        fail_msg: "{{ item }}.service is failed after role run"
+      loop: [nginx, postgresql, redis-server, dovecot, unbound]
+      when:
+        - ansible_os_family == 'Debian'
+        - "ansible_facts.services.get(item ~ '.service') is not none"
+
+    - name: Probe negotiated TLS 1.3 on listeners that are actually up
+      ansible.builtin.shell: >-
+        ss -ltn 2>/dev/null | grep -qE '[:.]{{ item.1 }}\s' &&
+        { printf '' | openssl s_client -connect 127.0.0.1:{{ item.1 }}
+        -tls1_3 -brief </dev/null 2>&1 | head -10; }
+      loop: "{{ pqc_tls_verify_ports | default({}) | dict2items | subelements('value') }}"
+      register: pqc_mol_port_probe
+      changed_when: false
+      failed_when: false
+      when: ansible_os_family == 'Debian'
+
+    - name: Show port probe evidence
+      ansible.builtin.debug:
+        msg: "probe: {{ item.stdout | default('no listener') }}"
+      loop: "{{ pqc_mol_port_probe.results | default([]) }}"
+      loop_control:
+        label: "{{ item.item.0.key | default('?') }}:{{ item.item.1 | default('?') }}"

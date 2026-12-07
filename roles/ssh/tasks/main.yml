@@ -27,6 +27,10 @@
       ansible.builtin.include_tasks: audit.yml
       tags: [ssh]
 
+    - name: Audit user keys (weak-256 + stranding analysis)
+      ansible.builtin.include_tasks: userkeys.yml
+      tags: [ssh]
+
     - name: Configure sshd (server)
       ansible.builtin.include_tasks: server.yml
       tags: [ssh]

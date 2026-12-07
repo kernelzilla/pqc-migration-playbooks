@@ -13,6 +13,38 @@
     pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh', 'type': 'effective_kex', 'detail': (pqc_ssh_verify_t.stdout_lines | default([]) | select('search',
       '^kexalgorithms') | first | default(''))}] }}"
 
+- name: Record effective host-key + pubkey acceptance lists
+  ansible.builtin.set_fact:
+    pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh', 'type': 'effective_algolist', 'detail': item}] }}"
+  loop: "{{ pqc_ssh_verify_t.stdout_lines | default([]) | select('search', '^(hostkeyalgorithms|pubkeyaccepted)') | list }}"
+
+- name: Live loopback probe — negotiated KEX + host-key algorithm
+  # ssh -vv prints KEXINIT results even when auth later fails — no
+  # credential needed to confirm which host-key algo negotiates.
+  ansible.builtin.command: "ssh -vv -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null 127.0.0.1 true"
+  register: pqc_ssh_loopback
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Record negotiated algorithms evidence
+  ansible.builtin.set_fact:
+    pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh', 'type': 'negotiated_algos', 'kex': (pqc_ssh_loopback.stderr | default('') | regex_search('kex: algorithm:
+      \\S+') | default('none', true)), 'hostkey_algo': (pqc_ssh_loopback.stderr | default('') | regex_search('kex: host key algorithm: \\S+') | default('none', true)), 'server_sig':
+      (pqc_ssh_loopback.stderr | default('') | regex_search('kex: server-sig-algs: \\S+') | default('none', true))}] }}"
+
+- name: Warn when loopback negotiated a classical host key
+  ansible.builtin.debug:
+    msg: >-
+      Loopback negotiated host-key algorithm
+      {{ pqc_ssh_loopback.stderr | regex_search('kex: host key algorithm: \S+') | default('none', true) }}
+      — a weak-256 host key is still in service. Flagged for rotation
+      (see deprecated_hostkey findings); never delete without an
+      out-of-band host-identity update.
+  when:
+    - (pqc_ssh_loopback.stderr | default('')) is search('host key algorithm:\s*(ssh-ed25519|ecdsa-sha2-nistp256|ssh-dss)')
+    - not pqc_strict | bool
+
 - name: Optional nmap external corroboration
   ansible.builtin.command: "nmap --script ssh2-enum-algos -p 22 {{ ansible_host | default(ansible_hostname) }}"
   register: pqc_ssh_nmap

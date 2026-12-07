@@ -31,16 +31,20 @@
   failed_when: false
 
 - name: Parse daemon versions
+  # regex_search returns match-or-None — a version fact is ALWAYS a
+  # clean version token or '', never raw probe output (regex_replace
+  # would return the input unchanged on no-match and poison is version).
   ansible.builtin.set_fact:
     pqc_vpn_strongswan_version: >-
       {{ (pqc_vpn_probe.results[0].stdout | default(''))
-         | regex_replace('^.*?([0-9]+\.[0-9]+\.[0-9]+).*$', '\1') }}
+         | regex_search('[0-9]+\.[0-9]+\.[0-9]+') | default('', true) }}
     pqc_vpn_libreswan_version: >-
       {{ (pqc_vpn_probe.results[2].stdout | default(''))
-         | regex_replace('^.*?([0-9]+\.[0-9]+).*$', '\1') }}
+         | regex_search('[0-9]+\.[0-9]+') | default('', true) }}
     pqc_vpn_nss_version: >-
-      {{ (pqc_vpn_probe.results[2].stdout | default(''))
-         | regex_replace('^.*?NSS[^0-9]*([0-9]+\.[0-9]+(\.[0-9]+)?).*$', '\1') }}
+      {{ ((pqc_vpn_probe.results[2].stdout | default(''))
+         | regex_search('NSS[^0-9]*[0-9]+\.[0-9]+(\.[0-9]+)?') | default('', true))
+         | regex_search('[0-9]+\.[0-9]+(\.[0-9]+)?') | default('', true) }}
 
 - name: Compute capability booleans
   ansible.builtin.set_fact:

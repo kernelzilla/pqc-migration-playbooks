@@ -1,6 +1,8 @@
 ---
 galaxy_info:
-  author: fluxcapacitor.pqc
+  role_name: platform_netbsd
+  namespace: kernelzilla
+  author: kernelzilla.pqc
   description: NetBSD 10.x/11.x platform PQC layer (base vs pkgsrc OpenSSL/OpenSSH, oqs-provider, racoon containment)
   license: Apache-2.0
   min_ansible_version: "2.16"

@@ -1,4 +1,4 @@
-# AlmaLinux 9 (RHEL-family) target for fluxcapacitor.pqc VM testing.
+# AlmaLinux 9 (RHEL-family) target for kernelzilla.pqc VM testing.
 Vagrant.configure("2") do |config|
   config.vm.box = "almalinux/9"
   config.vm.hostname = "pqc-el9"

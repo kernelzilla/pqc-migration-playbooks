@@ -1,0 +1,6 @@
+# Managed by kernelzilla.pqc — MySQL TLS floor.
+# mysqld has no group/curve directive: RFC 10024 hybrid groups ride on
+# openssl.cnf [system_default_sect] / crypto-policies from this role.
+# require_secure_transport stays the operator's call (audited only).
+[mysqld]
+tls_version = {{ pqc_tls_mysql_floor }}

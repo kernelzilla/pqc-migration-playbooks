@@ -1,4 +1,4 @@
-# fluxcapacitor.pqc — `ssh` role
+# kernelzilla.pqc — `ssh` role
 
 Staged OpenSSH post-quantum KEX migration: `mlkem768x25519-sha256`
 preferred, `sntrup761x25519-sha512` as the PQ floor — **without ever
@@ -39,6 +39,28 @@ SUSE-RU-2026:4110-1.
 | `pqc_ssh_warn_weak_crypto` | `true` | Set `WarnWeakCrypto yes` on >=10.1 |
 | `pqc_ssh_batch_size` | `1` | Serial batch for the SSH play |
 | `pqc_ssh_rollback` | `false` | Invoke the rollback path |
+| `pqc_ssh_userkey_audit` | `true` | Audit all users' SSH/GPG keys for weak-256/deprecated types (findings-only, never modifies keys) + stranding analysis vs `sshd -T` |
+| `pqc_ssh_userkey_dirs` | `[]` | Extra `.ssh` dirs beyond the standard glob |
+
+## User-key audit + live validation
+
+`userkeys.yml` finds weak-256 (P-256/Ed25519/sk-*) and deprecated
+(DSA, RSA<3072) keys in every user's `~/.ssh` (`*.pub`,
+`authorized_keys`, unencrypted private keys), reachable ssh-agent
+sockets, and per-user GnuPG keyrings — every finding carries the
+upgrade target (`ssh-mldsa44-ed25519` on OpenSSH ≥10.6, else
+`ecdsa-sha2-nistp384`). Each `authorized_keys` entry is cross-checked
+against `sshd -T` effective `PubkeyAcceptedAlgorithms` — the
+stranding analysis showing which keys stop authenticating as weak
+types are removed. No key is ever modified or deleted.
+
+Live confirmation (never config-file-only): `verify.yml` re-reads
+`sshd -T` and runs a loopback `ssh -vv` capturing negotiated KEX +
+host-key algorithm; the playbook canary does the same over a fresh
+remote connection (`canary_negotiated` findings).
+
+Operator runbook + manual commands: `docs/user-keys.md`;
+standalone tool: `scripts/audit-weak-keys.sh`.
 
 ## Never strand the operator
 
@@ -89,7 +111,7 @@ If a fresh SSH connection fails after a change:
 - hosts: servers
   serial: 1
   roles:
-    - role: fluxcapacitor.pqc.ssh
+    - role: kernelzilla.pqc.ssh
 ```
 
 ## License

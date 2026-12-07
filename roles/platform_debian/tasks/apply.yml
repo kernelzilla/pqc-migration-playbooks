@@ -141,7 +141,7 @@
 - name: "noble/bookworm: activate oqsprovider in openssl.cnf"
   ansible.builtin.blockinfile:
     path: /etc/ssl/openssl.cnf
-    marker: "# {mark} fluxcapacitor.pqc oqsprovider"
+    marker: "# {mark} kernelzilla.pqc oqsprovider"
     block: "{{ lookup('template', 'openssl-cnf-providers.cnf.j2') }}"
     insertbefore: "\\[provider_sect\\]"
     backup: true

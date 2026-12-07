@@ -4,7 +4,7 @@
 - name: Remove provider stanzas (base + pkgsrc cnf)
   ansible.builtin.blockinfile:
     path: "{{ item }}"
-    marker: "# {mark} fluxcapacitor.pqc oqsprovider"
+    marker: "# {mark} kernelzilla.pqc oqsprovider"
     state: absent
     backup: true
   loop:
@@ -24,7 +24,7 @@
 - name: Remove Groups pin stanza
   ansible.builtin.blockinfile:
     path: /etc/openssl/openssl.cnf
-    marker: "# {mark} fluxcapacitor.pqc tls-groups"
+    marker: "# {mark} kernelzilla.pqc tls-groups"
     state: absent
     backup: true
   failed_when: false

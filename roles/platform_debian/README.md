@@ -1,4 +1,4 @@
-# fluxcapacitor.pqc — `platform_debian` role
+# kernelzilla.pqc — `platform_debian` role
 
 Debian/Ubuntu platform crypto layer. **There is no crypto-policies
 framework on this family** — the levers are `openssl.cnf` provider

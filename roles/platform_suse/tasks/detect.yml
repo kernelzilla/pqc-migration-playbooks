@@ -24,9 +24,9 @@
 - name: Parse os-release fields
   vars:
     osr: "{{ pqc_suse_probe.results[0].stdout | default('') }}"
-    osr_id: "{{ osr | regex_search('(?m)^ID=\"?([^\"\\n]+)', '\\1') | default([]) | first | default('') }}"
-    osr_like: "{{ osr | regex_search('(?m)^ID_LIKE=\"?([^\"\\n]+)', '\\1') | default([]) | first | default('') }}"
-    osr_ver: "{{ osr | regex_search('(?m)^VERSION_ID=\"?([^\"\\n]+)', '\\1') | default([]) | first | default(ansible_distribution_version) }}"
+    osr_id: "{{ osr | regex_search('(?m)^ID=\"?([^\"\\n]+)', '\\1') | default([], true) | first | default('') }}"
+    osr_like: "{{ osr | regex_search('(?m)^ID_LIKE=\"?([^\"\\n]+)', '\\1') | default([], true) | first | default('') }}"
+    osr_ver: "{{ osr | regex_search('(?m)^VERSION_ID=\"?([^\"\\n]+)', '\\1') | default([], true) | first | default(ansible_distribution_version) }}"
   ansible.builtin.set_fact:
     pqc_suse_osr_id: "{{ osr_id }}"
     pqc_suse_osr_ver: "{{ osr_ver }}"
@@ -46,7 +46,7 @@
 
 - name: Track bucketing (non-overlapping)
   vars:
-    tv: "{{ pqc_suse_osr_ver | default('0') }}"
+    tv: "{{ pqc_suse_osr_ver | default('0', true) }}"
   ansible.builtin.set_fact:
     pqc_suse_track: >-
       {{ 'tumbleweed' if pqc_suse_variant == 'tumbleweed'
@@ -61,7 +61,7 @@
 
 - name: Component facts
   ansible.builtin.set_fact:
-    pqc_suse_openssl_ver: "{{ pqc_suse_probe.results[4].stdout | trim | regex_search('\\d+\\.\\d+\\.\\d+\\w*') | default('0.0.0') }}"
+    pqc_suse_openssl_ver: "{{ pqc_suse_probe.results[4].stdout | trim | regex_search('\\d+\\.\\d+\\.\\d+\\w*') | default('0.0.0', true) }}"
     pqc_suse_policy_before: "{{ pqc_suse_probe.results[5].stdout | trim }}"
     pqc_suse_registered: "{{ 'Not Registered' not in (pqc_suse_probe.results[6].stdout | default('')) }}"
     pqc_suse_zypper_plugin: "{{ pqc_suse_probe.results[7].stdout | default('') | length > 0 }}"

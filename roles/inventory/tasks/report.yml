@@ -33,6 +33,9 @@
     src: inventory.json.j2
     dest: "{{ pqc_inv_report_dir }}/inventory-{{ ansible_hostname }}-{{ pqc_inv_ts }}.json"
     mode: "{{ pqc_inventory_report_mode }}"
+  # Output artifact, not a config change — epoch dest + embedded
+  # timestamp always differ on re-run.
+  changed_when: false
   vars:
     pqc_inv_ts: "{{ ansible_date_time.epoch }}"
 
@@ -41,5 +44,8 @@
     src: inventory.md.j2
     dest: "{{ pqc_inv_report_dir }}/inventory-{{ ansible_hostname }}-{{ pqc_inv_ts }}.md"
     mode: "{{ pqc_inventory_report_mode }}"
+  # Output artifact, not a config change — epoch dest + embedded
+  # timestamp always differ on re-run.
+  changed_when: false
   vars:
     pqc_inv_ts: "{{ ansible_date_time.epoch }}"

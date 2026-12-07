@@ -1,0 +1,111 @@
+---
+# Dovecot: conf.d/*.conf is glob-included and LATER files win over
+# earlier ones, so the drop-in must sort late (99-pqc.conf — not 00-*).
+# ssl_min_protocol floors the protocol version; ssl_curve_list pins
+# groups on dovecot >=2.3.18 linked against OpenSSL >=1.1.1. On older
+# builds (or crypto-policies-managed systems) group selection rides
+# the system_default_sect Groups in openssl.cnf / crypto-policies.
+
+- name: Probe dovecot config locations
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/dovecot/conf.d
+    - /usr/local/etc/dovecot/conf.d
+    - /usr/pkg/etc/dovecot/conf.d
+    - /etc/dovecot/dovecot.conf
+    - /usr/local/etc/dovecot/dovecot.conf
+    - /usr/pkg/etc/dovecot/dovecot.conf
+  register: pqc_tls_dovecot_stat
+  changed_when: false
+  check_mode: false
+
+- name: Resolve dovecot conf.d directory and main config
+  ansible.builtin.set_fact:
+    pqc_tls_dovecot_confd: >-
+      {{ pqc_tls_dovecot_stat.results
+         | selectattr('stat.isdir')
+         | map(attribute='stat.path') | first | default('') }}
+    pqc_tls_dovecot_conf: >-
+      {{ pqc_tls_dovecot_stat.results
+         | selectattr('stat.exists')
+         | rejectattr('stat.isdir')
+         | map(attribute='stat.path') | first | default('') }}
+
+- name: Record finding when no dovecot config exists
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'dovecot', 'type': 'config_missing', 'detail': 'no dovecot.conf or conf.d directory found — staged nothing'}]
+      }}"
+  when:
+    - pqc_tls_dovecot_confd == ''
+    - pqc_tls_dovecot_conf == ''
+
+- name: Audit ssl= policy lines (ssl=no / plaintext-permitting ssl=yes)
+  ansible.builtin.shell: "grep -rnsE '^\\s*ssl\\s*=\\s*(no|yes)\\b' /etc/dovecot /usr/local/etc/dovecot /usr/pkg/etc/dovecot 2>/dev/null || true"
+  register: pqc_tls_dovecot_sslmode
+  changed_when: false
+  check_mode: false
+
+- name: Record plaintext-allowed / TLS-disabled findings
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'dovecot', 'type': ('tls_disabled' if item is search('ssl\\s*=\\s*no\\b') else 'plaintext_allowed'), 'action':
+      'review', 'detail': item}] }}"
+  loop: "{{ pqc_tls_dovecot_sslmode.stdout_lines | default([]) }}"
+  loop_control:
+    label: "ssl= finding"
+
+- name: Extract dovecot version from build info
+  ansible.builtin.set_fact:
+    pqc_tls_dovecot_version: >-
+      {{ (pqc_tls_capable.dovecot.build_info | default('', true)
+          | regex_search('[0-9]+\.[0-9]+\.[0-9]+') | default('', true)) }}
+
+- name: Determine ssl_curve_list support (dovecot >=2.3.18 + OpenSSL >=1.1.1)
+  ansible.builtin.set_fact:
+    pqc_tls_dovecot_curve_support: >-
+      {{ (pqc_tls_dovecot_version | length > 0)
+         and (pqc_tls_dovecot_version is version('2.3.18', '>='))
+         and (pqc_tls_openssl_version | default('0', true) is version('1.1.1', '>='))
+         and (pqc_tls_capable.dovecot.capability | default('skip') in ['native', 'oqsprovider']) }}
+
+- name: Record curve-list fallback finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'dovecot', 'type': 'curve_fallback', 'detail': 'ssl_curve_list unavailable (dovecot ' + (pqc_tls_dovecot_version
+      | default('?', true)) + ' / capability ' + (pqc_tls_capable.dovecot.capability | default('skip')) + ') — groups ride openssl.cnf system_default_sect or crypto-policies'}]
+      }}"
+  when: not (pqc_tls_dovecot_curve_support | bool)
+
+- name: Write dovecot 99-pqc.conf drop-in
+  ansible.builtin.template:
+    src: dovecot-pqc.conf.j2
+    dest: "{{ pqc_tls_dovecot_confd }}/{{ pqc_tls_dovecot_dropin_name }}"
+    mode: "0644"
+    backup: true
+  when:
+    - pqc_tls_dovecot_confd != ''
+    - pqc_tls_capable.dovecot.capability | default('skip') not in ['skip', 'runtime_floor']
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload dovecot
+
+- name: Fallback — managed block in dovecot.conf when conf.d is absent
+  ansible.builtin.blockinfile:
+    path: "{{ pqc_tls_dovecot_conf }}"
+    marker: "# {mark} ANSIBLE MANAGED pqc tls"
+    backup: true
+    block: |
+      # kernelzilla.pqc — RFC 10024 hybrid TLS (no conf.d on this
+      # install; a late-named drop-in is preferred where available).
+      ssl_min_protocol = {{ 'TLSv1.2' if pqc_tls_allow_tls12 | bool else 'TLSv1.3' }}
+      {% if pqc_tls_dovecot_curve_support | bool %}
+      ssl_curve_list = {{ pqc_tls_effective_groups }}
+      {% endif %}
+      {% if pqc_tls_allow_tls12 | bool %}
+      ssl_prefer_server_ciphers = yes
+      ssl_cipher_list = ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:DHE-RSA-AES256-GCM-SHA384
+      {% endif %}
+  when:
+    - pqc_tls_dovecot_confd == ''
+    - pqc_tls_dovecot_conf != ''
+    - pqc_tls_capable.dovecot.capability | default('skip') not in ['skip', 'runtime_floor']
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload dovecot

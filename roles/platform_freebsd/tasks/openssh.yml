@@ -20,8 +20,7 @@
 # arrives in 10.x). Ordering follows the wanted list.
 - name: Resolve KEX pin order against local ssh capabilities
   ansible.builtin.set_fact:
-    pqc_fb_kex_order: "{{ pqc_fb_kex_wanted | select('in', (pqc_freebsd_facts.ssh_kex_caps | default('')).split('\n'))
-      | join(',') }}"
+    pqc_fb_kex_order: "{{ pqc_fb_kex_wanted | select('in', (pqc_freebsd_facts.ssh_kex_caps | default('')).split('\n')) | join(',') }}"
   vars:
     pqc_fb_kex_wanted:
       - mlkem768x25519-sha256

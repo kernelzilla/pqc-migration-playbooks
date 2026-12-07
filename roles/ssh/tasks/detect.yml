@@ -12,7 +12,11 @@
     - "(command -v sshd >/dev/null 2>&1 && sshd -T) || /usr/sbin/sshd -T 2>/dev/null || /usr/pkg/sbin/sshd -T 2>/dev/null || true"
     - "(command -v sshd >/dev/null 2>&1 && sshd -T -C user=root,host={{ ansible_hostname }},addr=127.0.0.1) 2>/dev/null || true"
     - "test -x /usr/pkg/sbin/sshd && echo pkgsrc-sshd || true"
-    - "d=$(mktemp -d 2>/dev/null || echo /tmp/pqc-inc-test); mkdir -p $d; printf \"Include $d/*.conf\\n\" > $d/m.cfg; out=$({ command -v sshd >/dev/null 2>&1 && sshd -t -f $d/m.cfg || /usr/sbin/sshd -t -f $d/m.cfg || /usr/pkg/sbin/sshd -t -f $d/m.cfg; } 2>&1); rm -rf $d; echo \"$out\" | grep -qi \"bad configuration option\" && echo no-include || echo include-capable"
+    - "d=$(mktemp -d 2>/dev/null || echo /tmp/pqc-inc-test); mkdir -p $d; printf \"Include $d/*.conf\\n\" > $d/m.cfg; out=$({ command -v sshd >/dev/null 2>&1 && sshd
+      -t -f $d/m.cfg || /usr/sbin/sshd -t -f $d/m.cfg || /usr/pkg/sbin/sshd -t -f $d/m.cfg; } 2>&1); rm -rf $d; echo \"$out\" | grep -qi \"bad configuration option\"\
+      \ && echo no-include || echo include-capable"
+    - "ssh -Q key-sig 2>/dev/null"
+    - "ssh -Q HostKeyAlgorithms 2>/dev/null"
   register: pqc_ssh_probe
   changed_when: false
   check_mode: false
@@ -21,8 +25,10 @@
 - name: Parse capability facts
   ansible.builtin.set_fact:
     pqc_ssh_version: >-
-      {{ (pqc_ssh_probe.results[0].stdout ~ pqc_ssh_probe.results[0].stderr)
-         | regex_replace('^.*OpenSSH_?([0-9]+\.[0-9]+).*$', '\1') }}
+      {{ ((pqc_ssh_probe.results[0].stdout | default(''))
+          ~ (pqc_ssh_probe.results[0].stderr | default('')))
+         | regex_search('OpenSSH_?[0-9]+\.[0-9]+') | default('', true)
+         | regex_search('[0-9]+\.[0-9]+') | default('', true) }}
     pqc_ssh_supported_kex: "{{ pqc_ssh_probe.results[1].stdout_lines | default([]) }}"
     pqc_ssh_supported_sigs: "{{ pqc_ssh_probe.results[2].stdout_lines | default([]) }}"
     pqc_ssh_effective_kex: >-
@@ -48,12 +54,22 @@
       {{ pqc_ssh_effective_kex | length == 0
          or (pqc_ssh_effective_kex | first | default('')) in
             ['mlkem768x25519-sha256'] }}
+    # `ssh -Q key` omits some types; key-sig + HostKeyAlgorithms are the
+    # authoritative lists for auth/host-key signature capability.
+    pqc_ssh_key_sig_algos: "{{ pqc_ssh_probe.results[7].stdout_lines | default([]) }}"
+    pqc_ssh_hostkey_algos: "{{ pqc_ssh_probe.results[8].stdout_lines | default([]) }}"
+    # Composite PQ signature ssh-mldsa44-ed25519 (OpenSSH >=10.6) — the
+    # recommended target for user/host-key upgrade per key-rotation
+    # guidance; P-384 is the classical CNSA-1.0 fallback.
+    pqc_ssh_has_mldsa_sig: >-
+      {{ ['ssh-mldsa44-ed25519']
+         | intersect(pqc_ssh_probe.results[7].stdout_lines | default([])) | length > 0 }}
 
 - name: Compute tier (default_pq / hybrid_present / sntrup_only / legacy / unknown)
   ansible.builtin.set_fact:
     pqc_ssh_tier: >-
       {{ 'default_pq' if (pqc_ssh_has_mlkem and
-          (pqc_ssh_version | string is version('10.0', '>=') or pqc_ssh_kex_default_pq))
+          (pqc_ssh_version | default('0', true) is version('10.0', '>=') or pqc_ssh_kex_default_pq))
          else ('hybrid_present' if pqc_ssh_has_mlkem
          else ('sntrup_only' if pqc_ssh_has_sntrup
          else ('legacy' if pqc_ssh_version | length > 0
@@ -70,5 +86,5 @@
   ansible.builtin.set_fact:
     pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh', 'type': 'tier', 'tier': pqc_ssh_tier, 'version': pqc_ssh_version, 'effective_kex': pqc_ssh_effective_kex,
       'session_connection': pqc_ssh_conn_env.stdout | default('')}] }}"
-    pqc_ssh_capable: "{{ pqc_ssh_capable | combine({'mlkem': pqc_ssh_has_mlkem, 'sntrup761': pqc_ssh_has_sntrup, 'composite_sigs': pqc_ssh_version | string is version('10.6',
-      '>='), 'warn_weak_crypto': pqc_ssh_version | string is version('10.1', '>=')}) }}"
+    pqc_ssh_capable: "{{ pqc_ssh_capable | combine({'mlkem': pqc_ssh_has_mlkem, 'sntrup761': pqc_ssh_has_sntrup, 'composite_sigs': pqc_ssh_version | default('0', true)
+      is version('10.6', '>='), 'warn_weak_crypto': pqc_ssh_version | default('0', true) is version('10.1', '>=')}) }}"

@@ -1,4 +1,4 @@
-# fluxcapacitor.pqc — `platform_rhel` role
+# kernelzilla.pqc — `platform_rhel` role
 
 RHEL/EL-family (RHEL 9.x/10.x, AlmaLinux, Rocky, CentOS Stream, Oracle
 Linux) platform crypto layer via the `crypto-policies` framework.

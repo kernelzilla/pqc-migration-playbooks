@@ -1,6 +1,8 @@
 ---
 galaxy_info:
-  author: fluxcapacitor.pqc
+  role_name: verify
+  namespace: kernelzilla
+  author: kernelzilla.pqc
   description: Read-only PQC negotiation verification, classification, and reporting layer
   license: Apache-2.0
   min_ansible_version: "2.16"

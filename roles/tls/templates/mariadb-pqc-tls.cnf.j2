@@ -1,0 +1,6 @@
+# Managed by kernelzilla.pqc — MariaDB TLS floor.
+# mariadbd has no group/curve directive: RFC 10024 hybrid groups ride
+# on openssl.cnf [system_default_sect] / crypto-policies from this
+# role. require_secure_transport stays the operator's call (audited).
+[mariadb]
+tls_version = {{ pqc_tls_mariadb_floor }}

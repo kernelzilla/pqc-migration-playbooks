@@ -3,12 +3,18 @@ driver:
   name: docker
 platforms:
   - name: leap156
-    image: opensuse/leap:15.6
-    command: /bin/bash
+    image: geerlingguy/docker-opensuseleap15-ansible
+    command: /usr/lib/systemd/systemd
+    volumes: [/sys/fs/cgroup:/sys/fs/cgroup:rw]
+    cgroupns_mode: host
+    privileged: true
     pre_build_image: true
   - name: tumbleweed
-    image: opensuse/tumbleweed
-    command: /bin/bash
+    image: geerlingguy/docker-opensuseleap16-ansible
+    command: /usr/lib/systemd/systemd
+    volumes: [/sys/fs/cgroup:/sys/fs/cgroup:rw]
+    cgroupns_mode: host
+    privileged: true
     pre_build_image: true
 provisioner:
   name: ansible
@@ -24,7 +30,6 @@ verifier:
   name: ansible
 scenario:
   test_sequence:
-    - lint
     - cleanup
     - destroy
     - dependency

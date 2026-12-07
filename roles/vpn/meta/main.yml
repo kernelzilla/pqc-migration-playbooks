@@ -1,8 +1,8 @@
 ---
 galaxy_info:
   role_name: vpn
-  namespace: fluxcapacitor
-  author: flux-capacitor contributors
+  namespace: kernelzilla
+  author: PQC Migration Playbooks contributors
   description: >-
     IKEv2 post-quantum key exchange (RFC 9370/9242/8784) for strongSwan
     >=6.0.0 and libreswan >=5.4+NSS>=3.118.1; WireGuard hardened with

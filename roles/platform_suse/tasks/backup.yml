@@ -5,7 +5,7 @@
     state: directory
     mode: "0700"
 
-- name: Archive  # noqa command-instead-of-module — tarball creation needs tar, not unarchive /etc/crypto-policies (timestamped)
+- name: Archive # noqa command-instead-of-module — tarball creation needs tar, not unarchive /etc/crypto-policies (timestamped)
   ansible.builtin.shell: >-
     tar -C / -czf {{ pqc_backup_dir }}/crypto-policies-{{ ansible_date_time.epoch }}.tgz
     etc/crypto-policies 2>/dev/null || true

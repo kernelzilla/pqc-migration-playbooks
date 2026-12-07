@@ -1,0 +1,162 @@
+---
+# Mosquitto TLS is per-listener: tls_version/ciphers lines apply to the
+# most recent 'listener' directive, so the drop-in is NOT a standalone
+# listener block — we insert the floor under each detected listener.
+# There is no mosquitto option for ECDHE/hybrid groups — those ride
+# openssl.cnf system_default_sect (or crypto-policies). A default
+# listener 8883 is only written when explicitly enabled AND cert/key
+# paths are supplied; a TLS listener without them fails startup.
+
+- name: Probe mosquitto.conf locations
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/mosquitto/mosquitto.conf
+    - /usr/local/etc/mosquitto/mosquitto.conf
+    - /usr/pkg/etc/mosquitto/mosquitto.conf
+    - /etc/mosquitto.conf
+  register: pqc_tls_mosquitto_stat
+  changed_when: false
+  check_mode: false
+
+- name: Resolve mosquitto.conf path
+  ansible.builtin.set_fact:
+    pqc_tls_mosquitto_conf: >-
+      {{ pqc_tls_mosquitto_stat.results
+         | selectattr('stat.exists')
+         | map(attribute='stat.path') | first | default('') }}
+
+- name: Record missing-config finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mosquitto', 'type': 'config_missing', 'detail': 'no mosquitto.conf found — staged nothing'}] }}"
+  when: pqc_tls_mosquitto_conf == ''
+
+- name: List listener directives
+  ansible.builtin.shell: "grep -nsE '^\\s*listener\\s' {{ pqc_tls_mosquitto_conf | quote }} 2>/dev/null || true"
+  register: pqc_tls_mosquitto_listeners
+  changed_when: false
+  check_mode: false
+  when: pqc_tls_mosquitto_conf != ''
+
+- name: Detect bridge blocks (tls_version there is client-side — leave it)
+  ansible.builtin.shell: "grep -nsE '^\\s*(connection|address|topic)\\s' {{ pqc_tls_mosquitto_conf | quote }} 2>/dev/null || true"
+  register: pqc_tls_mosquitto_bridges
+  changed_when: false
+  check_mode: false
+  when: pqc_tls_mosquitto_conf != ''
+
+- name: Audit existing tls_version/ciphers lines
+  ansible.builtin.shell: "grep -nsE '^\\s*(tls_version|ciphers_tls1\\.3|ciphers)\\s' {{ pqc_tls_mosquitto_conf | quote }} 2>/dev/null || true"
+  register: pqc_tls_mosquitto_tls_lines
+  changed_when: false
+  check_mode: false
+  when: pqc_tls_mosquitto_conf != ''
+
+- name: Record existing TLS-directive findings
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mosquitto', 'type': 'existing_directive', 'detail': item}] }}"
+  loop: "{{ pqc_tls_mosquitto_tls_lines.stdout_lines | default([]) }}"
+  when: pqc_tls_mosquitto_tls_lines is not skipped
+
+- name: Comment out superseded TLS directives (listener-only files)
+  ansible.builtin.replace:
+    path: "{{ pqc_tls_mosquitto_conf }}"
+    regexp: "^(\\s*)(tls_version|ciphers_tls1\\.3|ciphers)\\s+(.*)$"
+    replace: "\\1# pqc: superseded — see backup\\n\\1# \\2 \\3"
+    backup: true
+  when:
+    - pqc_tls_mosquitto_conf != ''
+    - pqc_tls_mosquitto_tls_lines.stdout | default('') | length > 0
+    - pqc_tls_mosquitto_bridges.stdout | default('') | length == 0
+    - pqc_tls_capable.mosquitto.capability | default('skip') not in ['skip', 'runtime_floor']
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload mosquitto
+
+- name: Note bridge blocks keep their own tls_version
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mosquitto', 'type': 'bridge_present', 'detail': 'connection/address/topic lines found — pre-existing tls_version/ciphers
+      lines left in place (they may belong to outbound bridges); insertions still land under each listener'}] }}"
+  when:
+    - pqc_tls_mosquitto_conf != ''
+    - pqc_tls_mosquitto_bridges.stdout | default('') | length > 0
+
+- name: Insert TLS floor under each mosquitto listener
+  ansible.builtin.blockinfile:
+    path: "{{ pqc_tls_mosquitto_conf }}"
+    marker: "# {mark} ANSIBLE MANAGED pqc listener {{ pqc_tls_mosq_idx }}"
+    insertafter: "^\\s*{{ item | trim | regex_escape }}\\s*$"
+    backup: true
+    block: |
+      # kernelzilla.pqc — TLS floor for this listener. Hybrid/ECDHE
+      # groups are not mosquitto-configurable; they ride openssl.cnf
+      # system_default_sect or crypto-policies.
+      tls_version {{ 'tlsv1.2' if pqc_tls_allow_tls12 | bool else 'tlsv1.3' }}
+      {% if pqc_tls_allow_tls12 | bool %}
+      # TLS 1.2 exception floor: CNSA 1.0 ciphers.
+      ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:DHE-RSA-AES256-GCM-SHA384
+      {% endif %}
+  loop: "{{ pqc_tls_mosquitto_listeners.stdout_lines | default([]) }}"
+  loop_control:
+    index_var: pqc_tls_mosq_idx
+    label: "listener {{ pqc_tls_mosq_idx }}"
+  when:
+    - pqc_tls_mosquitto_conf != ''
+    - pqc_tls_mosquitto_listeners is not skipped
+    - pqc_tls_mosquitto_listeners.stdout_lines | default([]) | length > 0
+    - pqc_tls_capable.mosquitto.capability | default('skip') not in ['skip', 'runtime_floor']
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload mosquitto
+
+- name: Stat supplied default-listener cert/key paths
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ pqc_tls_mosquitto_certfile | default('', true) }}"
+    - "{{ pqc_tls_mosquitto_keyfile | default('', true) }}"
+  register: pqc_tls_mosquitto_certstat
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when:
+    - pqc_tls_mosquitto_conf != ''
+    - pqc_tls_mosquitto_listeners.stdout_lines | default([]) | length == 0
+    - pqc_tls_mosquitto_enable_default_listener | bool
+
+- name: Write default TLS listener block (opt-in, certs supplied)
+  ansible.builtin.blockinfile:
+    path: "{{ pqc_tls_mosquitto_conf }}"
+    marker: "# {mark} ANSIBLE MANAGED pqc default listener"
+    backup: true
+    block: |
+      # kernelzilla.pqc — default TLS listener (enabled via
+      # pqc_tls_mosquitto_enable_default_listener).
+      listener 8883
+      tls_version {{ 'tlsv1.2' if pqc_tls_allow_tls12 | bool else 'tlsv1.3' }}
+      certfile {{ pqc_tls_mosquitto_certfile }}
+      keyfile {{ pqc_tls_mosquitto_keyfile }}
+  when:
+    - pqc_tls_mosquitto_conf != ''
+    - pqc_tls_mosquitto_listeners.stdout_lines | default([]) | length == 0
+    - pqc_tls_mosquitto_enable_default_listener | bool
+    - pqc_tls_mosquitto_certstat.results | default([]) | selectattr('stat.exists') | list | length == 2
+    - pqc_tls_capable.mosquitto.capability | default('skip') not in ['skip', 'runtime_floor']
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload mosquitto
+
+- name: Record no-listener finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mosquitto', 'type': 'no_listeners', 'detail': 'no listener directives in ' + pqc_tls_mosquitto_conf + '
+      — nothing to pin; set pqc_tls_mosquitto_enable_default_listener + certfile/keyfile to stage a TLS listener on 8883'}] }}"
+  when:
+    - pqc_tls_mosquitto_conf != ''
+    - pqc_tls_mosquitto_listeners.stdout_lines | default([]) | length == 0
+    - not (pqc_tls_mosquitto_enable_default_listener | bool and pqc_tls_mosquitto_certstat.results | default([]) | selectattr('stat.exists') | list | length ==
+      2)
+
+- name: Record group-handling finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mosquitto', 'type': 'groups_via_system', 'detail': 'mosquitto has no ECDHE/hybrid-group option — groups
+      come from openssl.cnf system_default_sect or crypto-policies; tls_version floor pinned per listener'}] }}"
+  when:
+    - pqc_tls_mosquitto_conf != ''
+    - pqc_tls_capable.mosquitto.capability | default('skip') not in ['skip', 'runtime_floor']

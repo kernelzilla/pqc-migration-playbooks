@@ -14,10 +14,10 @@
 - name: Compute libreswan track
   ansible.builtin.set_fact:
     pqc_vpn_libreswan_track: >-
-      {{ 'rfc9370' if (pqc_vpn_libreswan_version is version('5.4', '>=')
-          and (pqc_vpn_nss_probe.stdout | default('0') | regex_replace('[^0-9.]', '') | float)
+      {{ 'rfc9370' if (pqc_vpn_libreswan_version | default('0', true) is version('5.4', '>=')
+          and (pqc_vpn_nss_probe.stdout | default('') | regex_search('[0-9]+(\.[0-9]+)+') | default('0', true))
             is version('3.118.1', '>='))
-         else ('ppk_interim' if pqc_vpn_libreswan_version is version('3.28', '>=')
+         else ('ppk_interim' if pqc_vpn_libreswan_version | default('0', true) is version('3.28', '>=')
          else 'unsupported') }}
 
 - name: Warn on unsupported libreswan

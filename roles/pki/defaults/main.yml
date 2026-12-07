@@ -11,7 +11,7 @@ pqc_pure_ack: false # required for pure/cnsa2 CA algorithm
 
 # CA parameters
 pqc_pki_ca_algorithm: mldsa65 # mldsa65 | mldsa87 | rsa3072 | secp384r1 | composite algs (opt-in)
-pqc_pki_ca_cn: "fluxcapacitor.pqc private test root"
+pqc_pki_ca_cn: "kernelzilla.pqc private test root"
 pqc_pki_ca_intermediate: false
 pqc_pki_ca_days: 3650
 pqc_pki_leaf_days: 365

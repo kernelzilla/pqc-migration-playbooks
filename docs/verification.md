@@ -40,11 +40,11 @@ reason** — never `classical-only`. An unreachable endpoint is also
 Overall = worst-severity present; severity ordering
 `pq-ready` > `hybrid` > `contained` > `classical-only` (lowest wins).
 
-## Report schema (`fluxcapacitor.pqc/pqc-readiness/1`)
+## Report schema (`kernelzilla.pqc/pqc-readiness/1`)
 
 ```json
 {
-  "schema": "fluxcapacitor.pqc/pqc-readiness/1",
+  "schema": "kernelzilla.pqc/pqc-readiness/1",
   "host": "string", "timestamp": "ISO8601",
   "os": {"distribution": "", "version": "", "family": ""},
   "surfaces": [{

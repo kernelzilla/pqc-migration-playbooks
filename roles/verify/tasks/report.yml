@@ -10,10 +10,9 @@
 
 - name: Normalize merged surface fields (append loop — item per element)
   ansible.builtin.set_fact:
-    pqc_verify_findings_norm: "{{ pqc_verify_findings_norm | default([]) + [item | combine({'name': item.name | default(item.surface
-      | default(item.component | default('unknown'))), 'category': item.category | default(item.domain | default(item.surface
-      | default('misc'))), 'algorithm': item.algorithm | default(''), 'nistQuantumSecurityLevel': item.nistQuantumSecurityLevel
-      | default(0), 'non_nist': item.non_nist | default(false), 'evidence': item.evidence | default(''), 'floor_met': item.floor_met
+    pqc_verify_findings_norm: "{{ pqc_verify_findings_norm | default([]) + [item | combine({'name': item.name | default(item.surface | default(item.component | default('unknown'))),
+      'category': item.category | default(item.domain | default(item.surface | default('misc'))), 'algorithm': item.algorithm | default(''), 'nistQuantumSecurityLevel':
+      item.nistQuantumSecurityLevel | default(0), 'non_nist': item.non_nist | default(false), 'evidence': item.evidence | default(''), 'floor_met': item.floor_met
       | default(false), 'remediation': item.remediation | default(item.recommended_action | default(''))})] }}"
   loop: "{{ pqc_verify_findings | default([]) }}"
   when: pqc_verify_findings | default([]) | length > 0
@@ -57,6 +56,8 @@
     src: pqc-readiness.json.j2
     dest: "{{ pqc_verify_report_dir_eff }}/pqc-readiness-{{ inventory_hostname }}.json"
     mode: "0644"
+  # Output artifact, not a config change — embedded timestamp always differs.
+  changed_when: false
   tags: [verify]
 
 - name: Emit Markdown report
@@ -64,6 +65,8 @@
     src: pqc-readiness.md.j2
     dest: "{{ pqc_verify_report_dir_eff }}/pqc-readiness-{{ inventory_hostname }}.md"
     mode: "0644"
+  # Output artifact, not a config change — embedded timestamp always differs.
+  changed_when: false
   tags: [verify]
 
 - name: Register verify results (rule 12)

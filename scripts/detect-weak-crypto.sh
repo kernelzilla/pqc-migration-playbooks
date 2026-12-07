@@ -69,11 +69,11 @@ for t in $TARGETS; do
     fi
     res=$(nmap --script ssh2-enum-algos -p "$port" "$host" 2>/dev/null || true)
     if printf '%s' "$res" | grep -qE 'mlkem768x25519-sha256|sntrup761x25519-sha512'; then
-      sev=PASS; cls=PASS
+      sev=PASS
     elif printf '%s' "$res" | grep -q 'kex_algorithms'; then
-      sev=VIOLATION; cls=VIOLATION; rc=1
+      sev=VIOLATION; rc=1
     else
-      sev=SKIP; cls=SKIP
+      sev=SKIP
     fi
     emit "{\"timestamp\":\"$TS\",\"host\":\"$host\",\"service\":\"$t\",\"check\":\"ssh-kex-enum\",\"severity\":\"$sev\",\"detail\":\"$(printf '%s' "$res" | tr '\n' ' ' | tr '"' "'" | cut -c1-300)\"}"
   else

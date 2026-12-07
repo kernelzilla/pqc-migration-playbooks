@@ -1,4 +1,4 @@
-# Ubuntu 24.04 target for fluxcapacitor.pqc VM testing.
+# Ubuntu 24.04 target for kernelzilla.pqc VM testing.
 # Boot from repo root: cd tests/vagrant/machines/ubuntu2404 && vagrant up
 Vagrant.configure("2") do |config|
   config.vm.box = "alvistack/ubuntu-24.04"

@@ -10,7 +10,7 @@
 
 - name: Install detect-weak-crypto.sh
   ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../scripts/detect-weak-crypto.sh"
+    src: "{{ role_path }}/../../scripts/detect-weak-crypto.sh"
     dest: "{{ pqc_contain_script_path }}"
     mode: "0755"
     owner: "{{ pqc_contain_report_owner }}"

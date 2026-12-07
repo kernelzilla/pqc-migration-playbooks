@@ -1,4 +1,4 @@
-# NetBSD 10 target for fluxcapacitor.pqc VM testing.
+# NetBSD 10 target for kernelzilla.pqc VM testing.
 # Box "local/netbsd10" is built locally: generic/netbsd9 sysupgraded to
 # NetBSD 10.2 and packaged — see tests/vagrant/README.md for the recipe.
 Vagrant.configure("2") do |config|

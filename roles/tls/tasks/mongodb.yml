@@ -1,0 +1,229 @@
+---
+# MongoDB: TLS 1.3 floor via net.tls.disabledProtocols — mongod
+# DISABLES protocols rather than enabling them, so the floor is
+# 'TLS1_0,TLS1_1,TLS1_2'. mongod has NO group/curve directive — hybrid
+# groups ride on openssl.cnf system_default_sect (openssl.yml). TLS is
+# off by default; we never enable it — a plaintext deployment gets a
+# tls_not_enabled finding. mongod.conf is YAML: post-edit structure is
+# re-validated via from_yaml, and the play aborts before any restart
+# if it no longer parses (restore the timestamped backup).
+
+- name: Gate mongodb on TLS capability
+  ansible.builtin.debug:
+    msg: >-
+      mongodb skipped: capability '{{
+      pqc_tls_capable.mongodb.capability | default('skip') }}'
+      or pqc_tls_mongodb_enabled=false.
+  when:
+    - pqc_tls_capable.mongodb.capability | default('skip') in ['skip', 'runtime_floor'] or not (pqc_tls_mongodb_enabled | bool)
+
+- name: Record mongodb capability-skip finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mongodb', 'type': 'capability_skip', 'detail': 'capability=' ~ (pqc_tls_capable.mongodb.capability | default('skip'))
+      ~ ' — no OpenSSL PQ path; no config written'}] }}"
+  when: pqc_tls_capable.mongodb.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Record mongodb operator-disable finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mongodb', 'type': 'disabled', 'detail': 'pqc_tls_mongodb_enabled=false — surface skipped by operator'}]
+      }}"
+  when: not (pqc_tls_mongodb_enabled | bool)
+
+- name: Configure mongodb TLS floor
+  when:
+    - pqc_tls_mongodb_enabled | bool
+    - pqc_tls_capable.mongodb.capability | default('skip') not in ['skip', 'runtime_floor']
+  block:
+    - name: Resolve mongod version
+      ansible.builtin.set_fact:
+        pqc_tls_mongodb_version: >-
+          {{ (pqc_tls_capable.mongodb.build_info | default('')
+              | regex_search('[0-9]+\.[0-9]+\.[0-9]+') | default('', true)) }}
+
+    - name: Resolve mongodb TLS eligibility
+      ansible.builtin.set_fact:
+        pqc_tls_mongodb_tls_knob: >-
+          {{ pqc_tls_mongodb_version != '' and pqc_tls_mongodb_version is version('4.2', '>=') }}
+
+    - name: Resolve mongodb disabledProtocols value
+      ansible.builtin.set_fact:
+        pqc_tls_mongodb_disabled: >-
+          {{ 'TLS1_0,TLS1_1' if pqc_tls_allow_tls12 | bool else 'TLS1_0,TLS1_1,TLS1_2' }}
+
+    - name: Record mongodb version findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [item] }}"
+      loop:
+        - surface: mongodb
+          type: version_unknown
+          detail: "could not parse mongod version from build_info — disabledProtocols floor not written"
+        - surface: mongodb
+          type: legacy_ssl_syntax
+          detail: "mongod {{ pqc_tls_mongodb_version }} <4.2 uses net.ssl.* and predates TLS 1.3 — upgrade to 4.2+; TLS floor limited to TLS1.2 there"
+      when:
+        - (item.type == 'version_unknown' and pqc_tls_mongodb_version == '') or (item.type == 'legacy_ssl_syntax' and pqc_tls_mongodb_version != '' and not
+          (pqc_tls_mongodb_tls_knob | bool))
+      loop_control:
+        label: "{{ item.type }}"
+
+    - name: Resolve mongod.conf path
+      ansible.builtin.shell: "for f in {{ pqc_tls_mongod_conf_path }} /etc/mongod.conf /usr/local/etc/mongod.conf /usr/pkg/etc/mongod.conf /etc/mongodb.conf; do [
+        -f \"$f\" ] && { echo \"$f\"; break; }; done; true"
+      register: pqc_tls_mongod_conf_probe
+      changed_when: false
+      check_mode: false
+
+    - name: Set resolved mongod.conf path
+      ansible.builtin.set_fact:
+        pqc_tls_mongod_conf: "{{ pqc_tls_mongod_conf_probe.stdout_lines | default([]) | first | default('') }}"
+
+    - name: Record mongodb config-not-found finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mongodb', 'type': 'config_not_found', 'detail': 'no mongod.conf found (probed /etc, /usr/local/etc,
+          /usr/pkg/etc) — set pqc_tls_mongod_conf_path'}] }}"
+      when:
+        - pqc_tls_mongod_conf == ''
+        - pqc_tls_mongodb_tls_knob | bool
+
+    - name: Audit existing mongod TLS directives
+      ansible.builtin.shell: "grep -nE '(net:|tls:|ssl:|mode:|disabledProtocols|certificateKeyFile|PEMKeyFile|CAFile|allowConnectionsWithoutCertificates)' \"{{ pqc_tls_mongod_conf
+        }}\" 2>/dev/null || true"
+      register: pqc_tls_mongodb_audit
+      changed_when: false
+      check_mode: false
+      when: pqc_tls_mongod_conf != ''
+
+    - name: Resolve whether mongod TLS is enabled
+      ansible.builtin.set_fact:
+        pqc_tls_mongodb_tls_enabled: >-
+          {{ pqc_tls_mongodb_audit.stdout_lines | default([])
+             | select('search', 'certificateKeyFile|PEMKeyFile|mode:\s*"?(requireTLS|preferTLS|allowTLS)')
+             | reject('search', '[0-9]+:\s*#') | list | length > 0 }}
+
+    - name: Record mongodb tls_not_enabled finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mongodb', 'type': 'tls_not_enabled', 'detail': 'no net.tls mode/certificateKeyFile configured — enabling
+          TLS is the operator call (cert material)'}] }}"
+      when:
+        - pqc_tls_mongod_conf != ''
+        - not (pqc_tls_mongodb_tls_enabled | bool)
+
+    - name: Replace existing disabledProtocols floor
+      ansible.builtin.replace:
+        path: "{{ pqc_tls_mongod_conf }}"
+        regexp: "^(\\s*)disabledProtocols\\s*:.*$"
+        replace: '\1disabledProtocols: "{{ pqc_tls_mongodb_disabled }}"'
+        backup: true
+      register: pqc_tls_mongodb_w_replace
+      when:
+        - pqc_tls_mongod_conf != ''
+        - pqc_tls_mongodb_tls_enabled | bool
+        - pqc_tls_mongodb_tls_knob | bool
+        - pqc_tls_mongodb_audit.stdout_lines | default([]) | select('search', '^[0-9]+:\s*disabledProtocols') | reject('search', '[0-9]+:\s*#') | list |
+          length > 0
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload mongodb
+
+    - name: Insert disabledProtocols under existing tls/ssl key
+      ansible.builtin.replace:
+        path: "{{ pqc_tls_mongod_conf }}"
+        regexp: "^(\\s+)((tls|ssl):[ \\t]*)$"
+        replace: '\1\2\n\1  disabledProtocols: "{{ pqc_tls_mongodb_disabled }}"'
+        backup: true
+      register: pqc_tls_mongodb_w_insert
+      when:
+        - pqc_tls_mongod_conf != ''
+        - pqc_tls_mongodb_tls_enabled | bool
+        - pqc_tls_mongodb_tls_knob | bool
+        - pqc_tls_mongodb_audit.stdout_lines | default([]) | select('search', '^[0-9]+:\s*disabledProtocols') | reject('search', '[0-9]+:\s*#') | list |
+          length == 0
+        - pqc_tls_mongodb_audit.stdout_lines | default([]) | select('search', '^[0-9]+:\s+(tls|ssl):') | list | length > 0
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload mongodb
+
+    - name: Add tls mapping under existing net key
+      ansible.builtin.blockinfile:
+        path: "{{ pqc_tls_mongod_conf }}"
+        marker: "  {mark} ANSIBLE MANAGED pqc tls floor"
+        insertafter: "^net:"
+        backup: true
+        block: |
+          tls:
+            # pqc: TLS protocol floor — mongod disables, not enables.
+            disabledProtocols: "{{ pqc_tls_mongodb_disabled }}"
+      register: pqc_tls_mongodb_w_net
+      when:
+        - pqc_tls_mongod_conf != ''
+        - pqc_tls_mongodb_tls_enabled | bool
+        - pqc_tls_mongodb_tls_knob | bool
+        - pqc_tls_mongodb_audit.stdout_lines | default([]) | select('search', '^[0-9]+:\s*disabledProtocols') | reject('search', '[0-9]+:\s*#') | list |
+          length == 0
+        - pqc_tls_mongodb_audit.stdout_lines | default([]) | select('search', '^[0-9]+:\s+(tls|ssl):') | list | length == 0
+        - pqc_tls_mongodb_audit.stdout_lines | default([]) | select('search', '^[0-9]+:net:') | list | length > 0
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload mongodb
+
+    - name: Append net.tls mapping at end of mongod.conf
+      ansible.builtin.blockinfile:
+        path: "{{ pqc_tls_mongod_conf }}"
+        marker: "{mark} ANSIBLE MANAGED pqc tls floor"
+        backup: true
+        block: |
+          net:
+            tls:
+              # pqc: TLS protocol floor — mongod disables, not enables.
+              disabledProtocols: "{{ pqc_tls_mongodb_disabled }}"
+      register: pqc_tls_mongodb_w_eof
+      when:
+        - pqc_tls_mongod_conf != ''
+        - pqc_tls_mongodb_tls_enabled | bool
+        - pqc_tls_mongodb_tls_knob | bool
+        - pqc_tls_mongodb_audit.stdout_lines | default([]) | select('search', '^[0-9]+:\s*disabledProtocols') | reject('search', '[0-9]+:\s*#') | list |
+          length == 0
+        - pqc_tls_mongodb_audit.stdout_lines | default([]) | select('search', '^[0-9]+:\s+(tls|ssl):') | list | length == 0
+        - pqc_tls_mongodb_audit.stdout_lines | default([]) | select('search', '^[0-9]+:net:') | list | length == 0
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload mongodb
+
+    - name: Re-read edited mongod.conf
+      ansible.builtin.slurp:
+        path: "{{ pqc_tls_mongod_conf }}"
+      register: pqc_tls_mongodb_slurp
+      when: >-
+        (pqc_tls_mongodb_w_replace.changed | default(false))
+        or (pqc_tls_mongodb_w_insert.changed | default(false))
+        or (pqc_tls_mongodb_w_net.changed | default(false))
+        or (pqc_tls_mongodb_w_eof.changed | default(false))
+
+    - name: Validate mongod.conf YAML structure
+      when: pqc_tls_mongodb_slurp.content | default('') | length > 0
+      block:
+        - name: Parse mongod.conf via from_yaml
+          ansible.builtin.set_fact:
+            pqc_tls_mongodb_conf_check: "{{ pqc_tls_mongodb_slurp.content | b64decode | from_yaml }}"
+      rescue:
+        - name: Abort on invalid mongod.conf
+          ansible.builtin.fail:
+            msg: >-
+              mongod.conf no longer parses as YAML after the pqc edit.
+              Restore the timestamped backup written by backup:true
+              alongside {{ pqc_tls_mongod_conf }} before restarting
+              mongod. The play aborted before any restart handler ran.
+
+    - name: Record mongodb group-delegation finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mongodb', 'type': 'no_group_knob', 'detail': 'mongod exposes no group/curve directive — RFC 10024 groups
+          delegated to openssl.cnf system_default_sect / crypto-policies (openssl.yml)'}] }}"
+      when:
+        - pqc_tls_mongodb_tls_enabled | bool
+        - pqc_tls_mongodb_tls_knob | bool
+
+    - name: Record mongodb configured finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mongodb', 'type': 'configured', 'detail': 'net.tls.disabledProtocols=' ~ pqc_tls_mongodb_disabled ~
+          ' staged in ' ~ pqc_tls_mongod_conf ~ '; restart gated on pqc_tls_restart_services'}] }}"
+      when:
+        - pqc_tls_mongod_conf != ''
+        - pqc_tls_mongodb_tls_enabled | bool
+        - pqc_tls_mongodb_tls_knob | bool
+        - not (pqc_dry_run | bool)

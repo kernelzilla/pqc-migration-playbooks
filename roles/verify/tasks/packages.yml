@@ -19,9 +19,9 @@
 
 - name: Evaluate floors
   vars:
-    ov: "{{ pqc_verify_pkgver.results[0].stdout | trim | default('0.0.0', true) }}"
-    sv: "{{ pqc_verify_pkgver.results[1].stdout | trim | default('0', true) }}"
-    swv: "{{ pqc_verify_pkgver.results[2].stdout | trim | default('0', true) }}"
+    ov: "{{ pqc_verify_pkgver.results[0].stdout | default('') | regex_search('[0-9][0-9A-Za-z.\\-_+]*') | default('0.0.0', true) }}"
+    sv: "{{ pqc_verify_pkgver.results[1].stdout | default('') | regex_search('[0-9][0-9A-Za-z.\\-_+]*') | default('0', true) }}"
+    swv: "{{ pqc_verify_pkgver.results[2].stdout | default('') | regex_search('[0-9][0-9A-Za-z.\\-_+]*') | default('0', true) }}"
     oqs: "{{ pqc_verify_pkgver.results[3].stdout | default('') }}"
   ansible.builtin.set_fact:
     pqc_verify_findings: "{{ pqc_verify_findings | default([]) + [ {'name': 'pkg:openssl', 'category': 'packages', 'algorithm': 'openssl ' ~ ov, 'classification':

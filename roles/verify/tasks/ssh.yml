@@ -21,7 +21,7 @@
   changed_when: false
   check_mode: false
   failed_when: false
-  when: pqc_verify_ssh_ver | default('0') is version('9.9', '>=')
+  when: pqc_verify_ssh_ver | default('0', true) is version('9.9', '>=')
   tags: [verify]
 
 - name: Old-client note (<9.9 cannot express mlkem option)
@@ -31,7 +31,7 @@
       -oKexAlgorithms=mlkem768x25519-sha256 (Bad SSH2 KexAlgorithms) —
       surface is unmeasured client-side; corroborate via server-side
       sshd -T evidence or a pkgsrc/ports openssh client.
-  when: not (pqc_verify_ssh_ver | default('0') is version('9.9', '>='))
+  when: not (pqc_verify_ssh_ver | default('0', true) is version('9.9', '>='))
   tags: [verify]
 
 - name: nmap corroboration (opt-in)
@@ -52,14 +52,15 @@
     probe_out: "{{ (pqc_verify_ssh_probe.stdout | default('')) if pqc_verify_ssh_probe is defined else '' }}"
     kex_line: "{{ pqc_verify_ssh_server.results[1].stdout | default('') }}"
     caps: "{{ pqc_verify_ssh_server.results[0].stdout | default('') }}"
-    neg: "{{ probe_out | regex_search('kex: algorithm: *([^\\n ]+)') | default('') | regex_search('[a-z0-9@._-]+') | default('') }}"
+    neg: "{{ probe_out | regex_search('kex: algorithm: *([^\\n ]+)') | default('', true) | regex_search('[a-z0-9@._-]+') | default('', true) }}"
   ansible.builtin.set_fact:
     pqc_verify_findings: "{{ pqc_verify_findings | default([]) + [{ 'name': 'ssh:' ~ pqc_verify_ssh_target ~ ':' ~ (pqc_verify_ssh_port | string), 'category': 'ssh',
-      'algorithm': neg | default('') if (probe_out | length > 0) else (kex_line | regex_search('kexalgorithms +([^\\n]+)') | default('') | regex_search('[a-z0-9@.,_-]+')),
+      'algorithm': neg | default('') if (probe_out | length > 0) else (kex_line | regex_search('kexalgorithms +([^\\n]+)') | default('', true) | regex_search('[a-z0-9@.,_-]+')
+        | default('', true)),
       'classification': 'unmeasured' if (probe_out | length == 0 and kex_line | length == 0 and caps | length == 0) else 'hybrid' if ('mlkem768x25519' in (neg + kex_line
-      + caps) or 'sntrup' in (neg + kex_line + caps)) else 'classical-only', 'nistQuantumSecurityLevel': 192 if 'mlkem768x25519' in (neg + kex_line) else 128 if
-      'sntrup' in (neg + kex_line) else 0, 'non_nist': 'sntrup' in (neg + kex_line) and 'mlkem' not in (neg + kex_line), 'evidence': (probe_out | truncate(300))
-      ~ ' | ' ~ kex_line | truncate(150), 'floor_met': ('mlkem768x25519' in (neg + kex_line + caps)) or ('sntrup' in (neg + kex_line + caps)), 'remediation': ''
-      if ('mlkem' in (neg + kex_line + caps) or 'sntrup' in (neg + kex_line + caps)) else pqc_verify_ssh_probe_note | default('upgrade OpenSSH >=10.0 or probe
-      via pkgsrc client')}] }}"
+      + caps) or 'sntrup' in (neg + kex_line + caps)) else 'classical-only', 'nistQuantumSecurityLevel': 192 if 'mlkem768x25519' in (neg + kex_line) else 128 if 'sntrup'
+      in (neg + kex_line) else 0, 'non_nist': 'sntrup' in (neg + kex_line) and 'mlkem' not in (neg + kex_line), 'evidence': (probe_out | truncate(300)) ~ ' | ' ~
+      kex_line | truncate(150), 'floor_met': ('mlkem768x25519' in (neg + kex_line + caps)) or ('sntrup' in (neg + kex_line + caps)), 'remediation': '' if ('mlkem'
+      in (neg + kex_line + caps) or 'sntrup' in (neg + kex_line + caps)) else pqc_verify_ssh_probe_note | default('upgrade OpenSSH >=10.0 or probe via pkgsrc client')}]
+      }}"
   tags: [verify]

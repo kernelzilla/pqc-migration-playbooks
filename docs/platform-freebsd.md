@@ -86,7 +86,7 @@ wg show wg0 preshared-keys
 ## Rollback
 
 Remove `/etc/ssh/sshd_config.d/00-pqc-kex.conf`, the
-`{mark} fluxcapacitor.pqc oqsprovider` block in `/etc/ssl/openssl.cnf`,
+`{mark} kernelzilla.pqc oqsprovider` block in `/etc/ssl/openssl.cnf`,
 `/usr/local/etc/swanctl/conf.d/pqc.conf`, and
 `/usr/local/etc/rc.d/rosenpass`; restore `.bak` files; `pkg delete`
 installed packages if desired. `Rollback freebsd platform` handler

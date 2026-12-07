@@ -31,24 +31,31 @@
       not (item | regex_search('mlkem|sntrup')))}] }}"
   loop: "{{ pqc_ssh_pin_scan.stdout_lines | default([]) }}"
 
-- name: Flag standalone Ed25519 host keys for rotation
-  ansible.builtin.find:
-    paths: "{{ item }}"
-    patterns: "ssh_host_ed25519_key"
-    file_type: file
-  loop:
-    - /etc/ssh
-    - /usr/local/etc/ssh
-    - /usr/pkg/etc/ssh
-  register: pqc_ssh_ed25519_keys
+- name: Classify every host key (bits + type via ssh-keygen -lf)
+  ansible.builtin.shell: >-
+    for f in /etc/ssh/ssh_host_*_key.pub /usr/local/etc/ssh/ssh_host_*_key.pub /usr/pkg/etc/ssh/ssh_host_*_key.pub; do
+      [ -f "$f" ] || continue;
+      out=$(ssh-keygen -lf "$f" 2>/dev/null) || continue;
+      bits=$(printf '%s' "$out" | awk '{print $1}');
+      kt=$(printf '%s' "$out" | sed -n 's/.*(\([^)]*\)).*/\1/p');
+      fp=$(printf '%s' "$out" | awk '{print $2}');
+      echo "HOSTKEY|$f|$bits|$kt|$fp";
+    done
+  register: pqc_ssh_hostkey_scan
   changed_when: false
   check_mode: false
   failed_when: false
-  ignore_errors: true
 
-- name: Record Ed25519 rotation flags (never deleted)
+- name: Record weak host-key rotation flags (never deleted)
   ansible.builtin.set_fact:
-    pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh', 'type': 'deprecated_hostkey', 'detail': item, 'rationale': 'Standalone Ed25519 host key flagged for
-      rotation to ecdsa-sha2-nistp384; never deleted — rotation changes host identity and needs out-of-band trust update. Sole exception: composite ssh-mldsa44-ed25519.'}]
-      }}"
-  loop: "{{ pqc_ssh_ed25519_keys.results | selectattr('files', 'defined') | map(attribute='files') | flatten | map(attribute='path') | list }}"
+    pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh', 'type': 'deprecated_hostkey', 'detail': item, 'rationale': 'Weak-256/deprecated host key flagged
+      for rotation to ecdsa-sha2-nistp384 (or composite ssh-mldsa44-ed25519 on OpenSSH >=10.6); never deleted — rotation changes host identity and needs out-of-band
+      trust update.'}] }}"
+  loop: "{{ pqc_ssh_hostkey_scan.stdout_lines | default([]) | select('match', 'ED25519|DSA|ECDSA') | reject('match', 'ECDSA\\|3(84|12)|ECDSA\\|5(12|21)') | list }}"
+  # The reject keeps ECDSA-384/521 off the flag list; ECDSA-256 lands.
+
+- name: Record undersized RSA host-key flags (never deleted)
+  ansible.builtin.set_fact:
+    pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh', 'type': 'deprecated_hostkey', 'detail': item, 'rationale': 'RSA host key <3072 bits flagged for rotation;
+      never deleted — host identity.'}] }}"
+  loop: "{{ pqc_ssh_hostkey_scan.stdout_lines | default([]) | select('match', '\\|RSA\\|') | select('match', 'HOSTKEY\\|[^|]*\\|[0-2]?[0-9]{3}\\|') | list }}"

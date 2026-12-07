@@ -1,0 +1,177 @@
+---
+# Redis: tls-protocols "TLSv1.3" floor in redis.conf (TLS directives
+# exist since Redis 6.2). Redis has NO group/curve directive — hybrid
+# groups ride on openssl.cnf system_default_sect (openssl.yml). TLS is
+# off by default (tls-port 0); we never enable it — a plaintext-only
+# deployment gets a tls_not_enabled finding, not a port change.
+
+- name: Gate redis on TLS capability
+  ansible.builtin.debug:
+    msg: >-
+      redis skipped: capability '{{
+      pqc_tls_capable.redis.capability | default('skip') }}'
+      or pqc_tls_redis_enabled=false.
+  when:
+    - pqc_tls_capable.redis.capability | default('skip') in ['skip', 'runtime_floor'] or not (pqc_tls_redis_enabled | bool)
+
+- name: Record redis capability-skip finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'redis', 'type': 'capability_skip', 'detail': 'capability=' ~ (pqc_tls_capable.redis.capability | default('skip'))
+      ~ ' — no OpenSSL PQ path; no config written'}] }}"
+  when: pqc_tls_capable.redis.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Record redis operator-disable finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'redis', 'type': 'disabled', 'detail': 'pqc_tls_redis_enabled=false — surface skipped by operator'}] }}"
+  when: not (pqc_tls_redis_enabled | bool)
+
+- name: Configure redis TLS floor
+  when:
+    - pqc_tls_redis_enabled | bool
+    - pqc_tls_capable.redis.capability | default('skip') not in ['skip', 'runtime_floor']
+  block:
+    - name: Resolve redis version and OpenSSL linkage
+      ansible.builtin.set_fact:
+        pqc_tls_redis_version: >-
+          {{ (pqc_tls_capable.redis.build_info | default('')
+              | regex_search('[0-9]+\.[0-9]+\.[0-9]+') | default('', true)) }}
+        pqc_tls_redis_openssl: >-
+          {{ 'libssl' in (pqc_tls_capable.redis.linked_libs | default('')) }}
+
+    - name: Resolve redis TLS eligibility
+      ansible.builtin.set_fact:
+        pqc_tls_redis_tls_knob: >-
+          {{ pqc_tls_redis_version != '' and pqc_tls_redis_version is version('6.2', '>=') }}
+
+    - name: Resolve redis TLS floor value
+      ansible.builtin.set_fact:
+        pqc_tls_redis_floor: >-
+          {{ 'TLSv1.2 TLSv1.3' if pqc_tls_allow_tls12 | bool else 'TLSv1.3' }}
+
+    - name: Record redis version/linkage findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [item] }}"
+      loop:
+        - surface: redis
+          type: non_openssl_build
+          detail: "redis-server not linked against libssl (no BUILD_TLS/openssl build) — TLS directives would crash the daemon; no config written"
+        - surface: redis
+          type: version_unknown
+          detail: "could not parse redis-server version from build_info"
+        - surface: redis
+          type: tls_unsupported_version
+          detail: "redis-server {{ pqc_tls_redis_version }} <6.2 has no tls-protocols directive — TLS floor cannot be written"
+      when:
+        - (item.type == 'non_openssl_build' and not (pqc_tls_redis_openssl | bool)) or (item.type == 'version_unknown' and pqc_tls_redis_version == '') or
+          (item.type == 'tls_unsupported_version' and pqc_tls_redis_version != '' and not (pqc_tls_redis_tls_knob | bool))
+      loop_control:
+        label: "{{ item.type }}"
+
+    - name: Resolve redis.conf path
+      ansible.builtin.shell: "for f in {{ pqc_tls_redis_conf_path }} /etc/redis/redis.conf /etc/redis.conf /usr/local/etc/redis.conf /usr/pkg/etc/redis.conf; do [
+        -f \"$f\" ] && { echo \"$f\"; break; }; done; true"
+      register: pqc_tls_redis_conf_probe
+      changed_when: false
+      check_mode: false
+
+    - name: Set resolved redis.conf path
+      ansible.builtin.set_fact:
+        pqc_tls_redis_conf: "{{ pqc_tls_redis_conf_probe.stdout_lines | default([]) | first | default('') }}"
+
+    - name: Record redis config-not-found finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'redis', 'type': 'config_not_found', 'detail': 'no redis.conf found (probed /etc/redis, /etc, /usr/local/etc,
+          /usr/pkg/etc) — set pqc_tls_redis_conf_path'}] }}"
+      when:
+        - pqc_tls_redis_conf == ''
+        - pqc_tls_redis_openssl | bool
+        - pqc_tls_redis_tls_knob | bool
+
+    - name: Audit existing redis TLS directives
+      ansible.builtin.shell: "grep -nE '^\\s*#?\\s*(tls-port|tls-protocols|tls-ciphers|tls-ciphersuites|tls-auth-clients|tls-cluster|tls-replication|tls-cert-file|tls-key-file|tls-ca-cert-file)'
+        \"{{ pqc_tls_redis_conf }}\" 2>/dev/null || true"
+      register: pqc_tls_redis_audit
+      changed_when: false
+      check_mode: false
+      when: pqc_tls_redis_conf != ''
+
+    - name: Resolve whether redis TLS is enabled
+      ansible.builtin.set_fact:
+        pqc_tls_redis_tls_enabled: >-
+          {{ pqc_tls_redis_audit.stdout_lines | default([])
+             | select('search', 'tls-port\s+[1-9]')
+             | reject('search', '[0-9]+:\s*#') | list | length > 0 }}
+
+    - name: Record redis tls_not_enabled finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'redis', 'type': 'tls_not_enabled', 'detail': 'tls-port unset/0 — enabling TLS is the operator call
+          (tls-cert-file/tls-key-file/tls-ca-cert-file)'}] }}"
+      when:
+        - pqc_tls_redis_conf != ''
+        - not (pqc_tls_redis_tls_enabled | bool)
+
+    - name: Record weak redis cipher findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'redis', 'type': 'weak_ciphers', 'detail': item}] }}"
+      loop: "{{ pqc_tls_redis_audit.stdout_lines | default([]) | select('search', 'tls-ciphers') | reject('search', '[0-9]+:\\s*#') | select('search', 'RC4|3DES|MD5|aNULL|eNULL|EXPORT|LOW|MEDIUM|ADH|SHA1[^0-9]')
+        | list }}"
+
+    - name: Check for existing tls-protocols line
+      ansible.builtin.shell: "grep -nE '^\\s*tls-protocols' \"{{ pqc_tls_redis_conf }}\" 2>/dev/null || true"
+      register: pqc_tls_redis_protocols
+      changed_when: false
+      check_mode: false
+      when:
+        - pqc_tls_redis_conf != ''
+        - pqc_tls_redis_tls_enabled | bool
+        - pqc_tls_redis_tls_knob | bool
+        - pqc_tls_redis_openssl | bool
+
+    - name: Replace existing tls-protocols with TLS floor
+      ansible.builtin.replace:
+        path: "{{ pqc_tls_redis_conf }}"
+        regexp: "^\\s*tls-protocols\\s.*$"
+        replace: 'tls-protocols "{{ pqc_tls_redis_floor }}"'
+        backup: true
+      when:
+        - pqc_tls_redis_protocols.stdout | default('') | length > 0
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload redis
+
+    - name: Append tls-protocols TLS floor
+      ansible.builtin.blockinfile:
+        path: "{{ pqc_tls_redis_conf }}"
+        marker: "# {mark} ANSIBLE MANAGED pqc tls floor"
+        backup: true
+        block: |
+          # pqc: TLS protocol floor. Groups come from openssl.cnf
+          # system_default_sect — redis has no group directive.
+          tls-protocols "{{ pqc_tls_redis_floor }}"
+      when:
+        - pqc_tls_redis_conf != ''
+        - pqc_tls_redis_tls_enabled | bool
+        - pqc_tls_redis_tls_knob | bool
+        - pqc_tls_redis_openssl | bool
+        - pqc_tls_redis_protocols.stdout | default('') | length == 0
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload redis
+
+    - name: Record redis group-delegation finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'redis', 'type': 'no_group_knob', 'detail': 'redis-server exposes no group/curve directive — RFC 10024
+          groups delegated to openssl.cnf system_default_sect / crypto-policies (openssl.yml)'}] }}"
+      when:
+        - pqc_tls_redis_tls_enabled | bool
+        - pqc_tls_redis_openssl | bool
+        - pqc_tls_redis_tls_knob | bool
+
+    - name: Record redis configured finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'redis', 'type': 'configured', 'detail': 'tls-protocols \"' ~ pqc_tls_redis_floor ~ '\" staged in '
+          ~ pqc_tls_redis_conf ~ '; restart gated on pqc_tls_restart_services'}] }}"
+      when:
+        - pqc_tls_redis_conf != ''
+        - pqc_tls_redis_tls_enabled | bool
+        - pqc_tls_redis_tls_knob | bool
+        - pqc_tls_redis_openssl | bool
+        - not (pqc_dry_run | bool)

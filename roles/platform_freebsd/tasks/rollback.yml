@@ -10,7 +10,7 @@
 - name: Remove oqsprovider openssl.cnf stanza
   ansible.builtin.blockinfile:
     path: /etc/ssl/openssl.cnf
-    marker: "# {mark} fluxcapacitor.pqc oqsprovider"
+    marker: "# {mark} kernelzilla.pqc oqsprovider"
     state: absent
     backup: true
 

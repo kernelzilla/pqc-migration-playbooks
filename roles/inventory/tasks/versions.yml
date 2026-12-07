@@ -65,9 +65,11 @@
   ansible.builtin.command: "sh -c '{{ item.probe }}'"
   loop:
     - name: gnutls
-      probe: "(command -v gnutls-cli >/dev/null && gnutls-cli --version | head -1) || (command -v rpm >/dev/null && rpm -q --qf '%{VERSION}' gnutls 2>/dev/null | grep -E '^[0-9]') || (command -v dpkg-query >/dev/null && dpkg-query -W -f='${Version}' libgnutls30 2>/dev/null | grep -E '^[0-9]') || true"
+      probe: "(command -v gnutls-cli >/dev/null && gnutls-cli --version | head -1) || (command -v rpm >/dev/null && rpm -q --qf '%{VERSION}' gnutls 2>/dev/null |
+        grep -E '^[0-9]') || (command -v dpkg-query >/dev/null && dpkg-query -W -f='${Version}' libgnutls30 2>/dev/null | grep -E '^[0-9]') || true"
     - name: nss
-      probe: "(command -v certutil >/dev/null && certutil -H 2>&1 | head -1) || (command -v rpm >/dev/null && rpm -q --qf '%{VERSION}' nss 2>/dev/null | grep -E '^[0-9]') || (command -v dpkg-query >/dev/null && dpkg-query -W -f='${Version}' libnss3 2>/dev/null | grep -E '^[0-9]') || true"
+      probe: "(command -v certutil >/dev/null && certutil -H 2>&1 | head -1) || (command -v rpm >/dev/null && rpm -q --qf '%{VERSION}' nss 2>/dev/null | grep -E '^[0-9]')
+        || (command -v dpkg-query >/dev/null && dpkg-query -W -f='${Version}' libnss3 2>/dev/null | grep -E '^[0-9]') || true"
     - name: strongswan
       probe: "command -v swanctl >/dev/null && swanctl --version | head -1; command -v ipsec >/dev/null && ipsec --version | head -1"
     - name: libreswan
@@ -100,28 +102,30 @@
 - name: Extract OpenSSL version string
   ansible.builtin.set_fact:
     pqc_inv_openssl_version: >-
-      {{ (pqc_inv_openssl_ver.stdout_lines | default([]) | first | default(''))
-         | regex_replace('^(OpenSSL|LibreSSL)\s+([0-9]+\.[0-9]+(\.[0-9]+)?[a-z]?)\s.*$', '\2') }}
+      {{ ((pqc_inv_openssl_ver.stdout_lines | default([]) | first | default(''))
+         | regex_search('(OpenSSL|LibreSSL)\s+[0-9]+\.[0-9]+(\.[0-9]+)?[a-z]?') | default('', true))
+         | regex_search('[0-9]+\.[0-9]+(\.[0-9]+)?[a-z]?') | default('', true) }}
     pqc_inv_openssl_is_libressl: >-
       {{ 'LibreSSL' in (pqc_inv_openssl_ver.stdout_lines | default([]) | first | default('')) }}
 
 - name: Extract OpenSSH version string
   ansible.builtin.set_fact:
     pqc_inv_openssh_version: >-
-      {{ (pqc_inv_ssh_ver.stderr | default('') ~ pqc_inv_ssh_ver.stdout | default(''))
-         | regex_replace('^.*OpenSSH_?([0-9]+\.[0-9]+).*$', '\1') }}
+      {{ ((pqc_inv_ssh_ver.stderr | default('')) ~ (pqc_inv_ssh_ver.stdout | default('')))
+         | regex_search('OpenSSH_?[0-9]+\.[0-9]+') | default('', true)
+         | regex_search('[0-9]+\.[0-9]+') | default('', true) }}
 
 - name: Compute component capability booleans
   ansible.builtin.set_fact:
     pqc_inventory_capable:
       openssl_native_pqc: >-
-        {{ pqc_inv_openssl_version is version('3.5', '>=')
+        {{ pqc_inv_openssl_version | default('0', true) is version('3.5', '>=')
            and not pqc_inv_openssl_is_libressl }}
       openssl_provider_capable: >-
-        {{ pqc_inv_openssl_version is version('3.0', '>=')
+        {{ pqc_inv_openssl_version | default('0', true) is version('3.0', '>=')
            and not pqc_inv_openssl_is_libressl }}
-      openssh_mlkem: "{{ pqc_inv_openssh_version is version('9.9', '>=') }}"
-      openssh_sntrup761: "{{ pqc_inv_openssh_version is version('8.0', '>=') }}"
+      openssh_mlkem: "{{ pqc_inv_openssh_version | default('0', true) is version('9.9', '>=') }}"
+      openssh_sntrup761: "{{ pqc_inv_openssh_version | default('0', true) is version('8.0', '>=') }}"
       oqsprovider_present: >-
         {{ 'oqsprovider' in (pqc_inv_probes.results
            | selectattr('item.name', 'equalto', 'oqsprovider')
@@ -133,8 +137,8 @@
     pqc_inventory_findings: "{{ pqc_inventory_findings + [{'domain': 'package', 'component': item.item.name, 'version': (item.stdout_lines | default(item.stderr_lines
       | default([])) | first | default('')) | trim, 'status': 'detected' if (item.stdout | default('') | trim | length > 0) else 'not_detected', 'classification':
       'unknown' if item.item.name in ['java', 'go', 'nss', 'wireguard'] else ('quantum_vulnerable' if item.item.name == 'racoon' else 'classical_only'), 'rationale':
-      {'gnutls': 'GnuTLS PQC requires >=3.8.10 built with leancrypto; distribution builds typically lack leancrypto', 'nss': 'NSS >=3.118.1 required for libreswan IKEv2
-      ML-KEM', 'strongswan': 'RFC 9370 multi-KE requires strongSwan >=6.0.0 with ml/Botan/wolfSSL/AWS-LC/OpenSSL-3.5 backend', 'libreswan': 'IKEv2 ML-KEM requires
+      {'gnutls': 'GnuTLS PQC requires >=3.8.10 built with leancrypto; distribution builds typically lack leancrypto', 'nss': 'NSS >=3.118.1 required for libreswan
+      IKEv2 ML-KEM', 'strongswan': 'RFC 9370 multi-KE requires strongSwan >=6.0.0 with ml/Botan/wolfSSL/AWS-LC/OpenSSL-3.5 backend', 'libreswan': 'IKEv2 ML-KEM requires
       libreswan >=5.4 + NSS >=3.118.1', 'wireguard': 'Fixed-classical Noise IK; PQ mitigation is Rosenpass rotating PresharedKey', 'rosenpass': 'PQ handshake feeding
       WireGuard PresharedKey; requires 2 UDP ports', 'gnupg': 'GnuPG 2.5 has composite ML-KEM encryption keys via LibrePGP; no ML-DSA signing', 'sequoia_sq': 'sq
       supports mldsa87 OpenPGP keys (RHEL 10.1 rpmsign tech preview)', 'oqsprovider': 'oqsprovider 0.12.0+liboqs 0.16.0: hybrid groups + composite certs on OpenSSL

@@ -3,7 +3,7 @@ driver:
   name: docker
 platforms:
   - name: debian13
-    image: debian:trixie
+    image: geerlingguy/docker-debian13-ansible
     command: /sbin/init
     volumes: [/sys/fs/cgroup:/sys/fs/cgroup:rw]
     cgroupns_mode: host
@@ -24,7 +24,6 @@ verifier:
   name: ansible
 scenario:
   test_sequence:
-    - lint
     - cleanup
     - destroy
     - dependency

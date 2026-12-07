@@ -1,0 +1,23 @@
+---
+# Runtime-floor findings for daemons whose TLS does not route through
+# system OpenSSL (JVM/Go/NSS/BoringSSL/GnuTLS runtimes). Detection only —
+# no config writes; the CNSA 1.0 floor applies where their stacks allow.
+
+- name: Record runtime-floor findings per detected non-OpenSSL daemon
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': item, 'type': 'runtime_floor', 'detail': 'non-OpenSSL TLS runtime — no provider/group path', 'runtime':
+      (pqc_tls_capable[item].linked_libs | default('') | regex_search('runtime:([a-z]+)') | default('unknown', true)), 'remediation': 'Configure TLS 1.3 + P-384 floor in
+      the daemon runtime (Java JSSE/Go tls/NSS/GnuTLS); PQC in these runtimes tracks their upstream TLS libraries'}] }}"
+  loop: "{{ pqc_tls_daemons_present | intersect(pqc_tls_runtime_daemons) | list }}"
+  loop_control:
+    label: "{{ item }}"
+  tags: [tls]
+
+- name: Warn on runtime-floor daemons
+  ansible.builtin.debug:
+    msg: >-
+      Non-OpenSSL TLS runtimes detected:
+      {{ pqc_tls_daemons_present | intersect(pqc_tls_runtime_daemons) | join(', ') }}.
+      PQC for these surfaces rides on their upstream TLS libraries
+      (JSSE/Go/NSS/GnuTLS) — tracked as runtime_floor findings.
+  tags: [tls]

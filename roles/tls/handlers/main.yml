@@ -83,6 +83,205 @@
   listen: Validate and reload postfix
   when: "'postfix' in pqc_tls_restart_services"
 
+- name: Validate and reload postgres
+  ansible.builtin.command: "sh -c 'su - postgres -c \"pg_ctl reload\" 2>/dev/null || true'"
+  listen: Validate and reload postgres
+  changed_when: false
+  failed_when: false
+  notify: Reload postgres service
+  when: "'postgres' in pqc_tls_restart_services"
+
+- name: Reload postgres service
+  ansible.builtin.service:
+    name: postgresql
+    state: reloaded
+  listen: Validate and reload postgres
+  when: "'postgres' in pqc_tls_restart_services"
+
+- name: Validate and reload mysql
+  ansible.builtin.command: "sh -c 'mysqld --validate-config 2>/dev/null || mariadbd --validate-config 2>/dev/null || true'"
+  listen: Validate and reload mysql
+  changed_when: false
+  failed_when: false
+  notify: Reload mysql service
+  when: "'mysql' in pqc_tls_restart_services"
+
+- name: Reload mysql service
+  ansible.builtin.service:
+    name: "{{ 'mariadb' if ('mariadb' in pqc_tls_daemons_present and 'mysql' not in pqc_tls_daemons_present) else 'mysql' }}"
+    state: reloaded
+  listen: Validate and reload mysql
+  when: "'mysql' in pqc_tls_restart_services"
+
+- name: Validate and reload mariadb
+  ansible.builtin.command: "sh -c 'mariadbd --validate-config 2>/dev/null || mysqld --validate-config 2>/dev/null || true'"
+  listen: Validate and reload mariadb
+  changed_when: false
+  failed_when: false
+  notify: Reload mariadb service
+  when: "'mariadb' in pqc_tls_restart_services"
+
+- name: Reload mariadb service
+  ansible.builtin.service:
+    name: mariadb
+    state: reloaded
+  listen: Validate and reload mariadb
+  when: "'mariadb' in pqc_tls_restart_services"
+
+- name: Reload redis service
+  ansible.builtin.service:
+    name: "{{ 'redis-server' if ansible_os_family == 'Debian' else 'redis' }}"
+    state: restarted
+  listen: Validate and reload redis
+  when: "'redis' in pqc_tls_restart_services"
+
+- name: Reload mongodb service
+  ansible.builtin.service:
+    name: "{{ 'mongodb' if ansible_os_family == 'Debian' else 'mongod' }}"
+    state: restarted
+  listen: Validate and reload mongodb
+  when: "'mongodb' in pqc_tls_restart_services"
+
+- name: Reload memcached service
+  ansible.builtin.service:
+    name: memcached
+    state: restarted
+  listen: Validate and reload memcached
+  when: "'memcached' in pqc_tls_restart_services"
+
+- name: Reload rabbitmq service
+  ansible.builtin.service:
+    name: rabbitmq-server
+    state: restarted
+  listen: Validate and reload rabbitmq
+  when: "'rabbitmq' in pqc_tls_restart_services"
+
+- name: Validate and reload mosquitto
+  ansible.builtin.command: "sh -c 'mosquitto -t -c /etc/mosquitto/mosquitto.conf 2>/dev/null || true'"
+  listen: Validate and reload mosquitto
+  changed_when: false
+  failed_when: false
+  notify: Reload mosquitto service
+  when: "'mosquitto' in pqc_tls_restart_services"
+
+- name: Reload mosquitto service
+  ansible.builtin.service:
+    name: mosquitto
+    state: reloaded
+  listen: Validate and reload mosquitto
+  when: "'mosquitto' in pqc_tls_restart_services"
+
+- name: Validate and reload dovecot
+  ansible.builtin.command: "sh -c 'doveconf -n >/dev/null 2>&1'"
+  listen: Validate and reload dovecot
+  changed_when: false
+  failed_when: false
+  notify: Reload dovecot service
+  when: "'dovecot' in pqc_tls_restart_services"
+
+- name: Reload dovecot service
+  ansible.builtin.service:
+    name: dovecot
+    state: reloaded
+  listen: Validate and reload dovecot
+  when: "'dovecot' in pqc_tls_restart_services"
+
+- name: Validate and reload exim
+  ansible.builtin.command: "sh -c 'exim4 -bV >/dev/null 2>&1 || exim -bV >/dev/null 2>&1'"
+  listen: Validate and reload exim
+  changed_when: false
+  failed_when: false
+  notify: Reload exim service
+  when: "'exim' in pqc_tls_restart_services"
+
+- name: Reload exim service
+  ansible.builtin.service:
+    name: "{{ 'exim4' if ansible_os_family == 'Debian' else 'exim' }}"
+    state: reloaded
+  listen: Validate and reload exim
+  when: "'exim' in pqc_tls_restart_services"
+
+- name: Validate and reload slapd
+  ansible.builtin.command: "sh -c 'slaptest -u -f /etc/openldap/slapd.conf 2>/dev/null || slaptest -u 2>/dev/null || true'"
+  listen: Validate and reload slapd
+  changed_when: false
+  failed_when: false
+  notify: Reload slapd service
+  when: "'slapd' in pqc_tls_restart_services"
+
+- name: Reload slapd service
+  ansible.builtin.service:
+    name: slapd
+    state: restarted
+  listen: Validate and reload slapd
+  when: "'slapd' in pqc_tls_restart_services"
+
+- name: Validate and reload squid
+  ansible.builtin.command: "sh -c 'squid -k parse 2>/dev/null || squid3 -k parse 2>/dev/null || true'"
+  listen: Validate and reload squid
+  changed_when: false
+  failed_when: false
+  notify: Reload squid service
+  when: "'squid' in pqc_tls_restart_services"
+
+- name: Reload squid service
+  ansible.builtin.service:
+    name: squid
+    state: reloaded
+  listen: Validate and reload squid
+  when: "'squid' in pqc_tls_restart_services"
+
+- name: Reload vsftpd service
+  ansible.builtin.service:
+    name: vsftpd
+    state: restarted
+  listen: Validate and reload vsftpd
+  when: "'vsftpd' in pqc_tls_restart_services"
+
+- name: Validate and reload proftpd
+  ansible.builtin.command: "sh -c 'proftpd -t6 2>/dev/null || proftpd -t 2>/dev/null || true'"
+  listen: Validate and reload proftpd
+  changed_when: false
+  failed_when: false
+  notify: Reload proftpd service
+  when: "'proftpd' in pqc_tls_restart_services"
+
+- name: Reload proftpd service
+  ansible.builtin.service:
+    name: proftpd
+    state: restarted
+  listen: Validate and reload proftpd
+  when: "'proftpd' in pqc_tls_restart_services"
+
+- name: Reload pure-ftpd service
+  ansible.builtin.service:
+    name: pure-ftpd
+    state: restarted
+  listen: Validate and reload pure_ftpd
+  when: "'pure_ftpd' in pqc_tls_restart_services"
+
+- name: Reload stunnel service
+  ansible.builtin.service:
+    name: "{{ 'stunnel4' if ansible_os_family == 'Debian' else 'stunnel' }}"
+    state: restarted
+  listen: Validate and reload stunnel
+  when: "'stunnel' in pqc_tls_restart_services"
+
+- name: Validate and reload unbound
+  ansible.builtin.command: unbound-checkconf
+  listen: Validate and reload unbound
+  changed_when: false
+  failed_when: false
+  notify: Reload unbound service
+  when: "'unbound' in pqc_tls_restart_services"
+
+- name: Reload unbound service
+  ansible.builtin.service:
+    name: unbound
+    state: reloaded
+  listen: Validate and reload unbound
+  when: "'unbound' in pqc_tls_restart_services"
+
 - name: Rollback openssl.cnf on validation failure
   ansible.builtin.debug:
     msg: >-

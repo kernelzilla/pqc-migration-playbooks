@@ -1,11 +1,4 @@
-# Contributing to fluxcapacitor.pqc
-
-## Prompt-set regeneration
-
-The prompts under `prompts/pqc-migrate/` are the **source of truth**
-for generated interfaces (`pqc_*` vars, tags, `pqc_verify_results`
-registration, report schemas). When changing an interface, update the
-prompt too — see `prompts/pqc-migrate/README.md` for build order.
+# Contributing to kernelzilla.pqc
 
 ## Dev setup
 
@@ -50,11 +43,19 @@ Mirror `AGENTS.md` — do not diverge:
 ```sh
 yamllint .
 ansible-lint
-cd collections/ansible_collections/fluxcapacitor/pqc && ansible-test sanity --requirements && cd -
+cd collections/ansible_collections/kernelzilla/pqc && ansible-test sanity --requirements && cd -
 cd roles/<role> && molecule test         # per touched role
 ansible-playbook -i inventory/localhost playbooks/site.yml --check --diff   # smoke gate
 ansible-galaxy collection build           # if collection metadata changed
 ```
+
+## CI
+
+GitHub Actions workflows under `.github/workflows/` mirror the checks
+above — see `docs/ci.md` for the inventory and honest limitations
+(molecule is a documented canary until scenario blockers are fixed),
+and `.github/RUNNERS.md` for the self-hosted libvirt runner that runs
+`tests/vagrant/` end-to-end via the dispatch-only `e2e-vagrant.yml`.
 
 ## BSD testing
 

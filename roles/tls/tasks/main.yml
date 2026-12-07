@@ -28,27 +28,161 @@
     - name: Configure nginx
       ansible.builtin.include_tasks: nginx.yml
       tags: [tls]
-      when: "'nginx' in pqc_tls_daemons_present"
+      when:
+        - "'nginx' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'nginx' in pqc_tls_daemons
 
     - name: Configure Apache httpd
       ansible.builtin.include_tasks: apache.yml
       tags: [tls]
-      when: "'apache' in pqc_tls_daemons_present"
+      when:
+        - "'apache' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'apache' in pqc_tls_daemons
 
     - name: Configure HAProxy
       ansible.builtin.include_tasks: haproxy.yml
       tags: [tls]
-      when: "'haproxy' in pqc_tls_daemons_present"
+      when:
+        - "'haproxy' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'haproxy' in pqc_tls_daemons
 
     - name: Configure lighttpd
       ansible.builtin.include_tasks: lighttpd.yml
       tags: [tls]
-      when: "'lighttpd' in pqc_tls_daemons_present"
+      when:
+        - "'lighttpd' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'lighttpd' in pqc_tls_daemons
 
     - name: Postfix pinned-curve audit
       ansible.builtin.include_tasks: postfix.yml
       tags: [tls]
-      when: "'postfix' in pqc_tls_daemons_present"
+      when:
+        - "'postfix' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'postfix' in pqc_tls_daemons
+
+    - name: Configure PostgreSQL
+      ansible.builtin.include_tasks: postgres.yml
+      tags: [tls]
+      when:
+        - "'postgres' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'postgres' in pqc_tls_daemons
+
+    - name: Configure MySQL
+      ansible.builtin.include_tasks: mysql.yml
+      tags: [tls]
+      when:
+        - "'mysql' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'mysql' in pqc_tls_daemons
+
+    - name: Configure MariaDB
+      ansible.builtin.include_tasks: mariadb.yml
+      tags: [tls]
+      when:
+        - "'mariadb' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'mariadb' in pqc_tls_daemons
+
+    - name: Configure Redis
+      ansible.builtin.include_tasks: redis.yml
+      tags: [tls]
+      when:
+        - "'redis' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'redis' in pqc_tls_daemons
+
+    - name: Configure MongoDB
+      ansible.builtin.include_tasks: mongodb.yml
+      tags: [tls]
+      when:
+        - "'mongodb' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'mongodb' in pqc_tls_daemons
+
+    - name: Configure memcached
+      ansible.builtin.include_tasks: memcached.yml
+      tags: [tls]
+      when:
+        - "'memcached' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'memcached' in pqc_tls_daemons
+
+    - name: Configure RabbitMQ
+      ansible.builtin.include_tasks: rabbitmq.yml
+      tags: [tls]
+      when:
+        - "'rabbitmq' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'rabbitmq' in pqc_tls_daemons
+
+    - name: Configure Mosquitto
+      ansible.builtin.include_tasks: mosquitto.yml
+      tags: [tls]
+      when:
+        - "'mosquitto' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'mosquitto' in pqc_tls_daemons
+
+    - name: Configure Dovecot
+      ansible.builtin.include_tasks: dovecot.yml
+      tags: [tls]
+      when:
+        - "'dovecot' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'dovecot' in pqc_tls_daemons
+
+    - name: Configure Exim
+      ansible.builtin.include_tasks: exim.yml
+      tags: [tls]
+      when:
+        - "'exim' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'exim' in pqc_tls_daemons
+
+    - name: Configure OpenLDAP slapd
+      ansible.builtin.include_tasks: slapd.yml
+      tags: [tls]
+      when:
+        - "'slapd' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'slapd' in pqc_tls_daemons
+
+    - name: Configure Squid
+      ansible.builtin.include_tasks: squid.yml
+      tags: [tls]
+      when:
+        - "'squid' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'squid' in pqc_tls_daemons
+
+    - name: Configure vsftpd
+      ansible.builtin.include_tasks: vsftpd.yml
+      tags: [tls]
+      when:
+        - "'vsftpd' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'vsftpd' in pqc_tls_daemons
+
+    - name: Configure ProFTPD
+      ansible.builtin.include_tasks: proftpd.yml
+      tags: [tls]
+      when:
+        - "'proftpd' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'proftpd' in pqc_tls_daemons
+
+    - name: Configure Pure-FTPd
+      ansible.builtin.include_tasks: pure_ftpd.yml
+      tags: [tls]
+      when:
+        - "'pure_ftpd' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'pure_ftpd' in pqc_tls_daemons
+
+    - name: Configure stunnel
+      ansible.builtin.include_tasks: stunnel.yml
+      tags: [tls]
+      when:
+        - "'stunnel' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'stunnel' in pqc_tls_daemons
+
+    - name: Configure Unbound DoT
+      ansible.builtin.include_tasks: unbound.yml
+      tags: [tls]
+      when:
+        - "'unbound' in pqc_tls_daemons_present"
+        - pqc_tls_daemons | length == 0 or 'unbound' in pqc_tls_daemons
+
+    - name: Record runtime-floor findings (JVM/Go/NSS/GnuTLS daemons)
+      ansible.builtin.include_tasks: runtimes.yml
+      tags: [tls]
+      when: pqc_tls_daemons_present | intersect(pqc_tls_runtime_daemons) | length > 0
 
     - name: Verify negotiated groups
       ansible.builtin.include_tasks: verify.yml

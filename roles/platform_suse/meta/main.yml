@@ -1,6 +1,8 @@
 ---
 galaxy_info:
-  author: fluxcapacitor.pqc
+  role_name: platform_suse
+  namespace: kernelzilla
+  author: kernelzilla.pqc
   description: SUSE crypto-policies PQC enablement (SLES 15/16, Leap, Tumbleweed; transactional variants detected + skipped)
   license: Apache-2.0
   min_ansible_version: "2.16"

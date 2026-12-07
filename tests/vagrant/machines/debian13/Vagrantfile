@@ -1,4 +1,4 @@
-# Debian 13 (trixie) target for fluxcapacitor.pqc VM testing.
+# Debian 13 (trixie) target for kernelzilla.pqc VM testing.
 Vagrant.configure("2") do |config|
   config.vm.box = "debian/trixie64"
   config.vm.hostname = "pqc-debian13"

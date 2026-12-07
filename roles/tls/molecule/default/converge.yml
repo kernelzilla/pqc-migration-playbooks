@@ -2,5 +2,28 @@
 - name: Converge — tls role
   hosts: all
   gather_facts: true
+  pre_tasks:
+    # Install a realistic daemon subset so detection exercises the
+    # OpenSSL-linked path (nginx/postgres/redis/dovecot/unbound) AND the
+    # runtime_floor path (rsyslog → gtls GnuTLS module). All five
+    # OpenSSL daemons install quickly on both scenario images
+    # (debian:trixie, ubuntu:24.04 — both Debian family).
+    - name: Install representative TLS daemons
+      ansible.builtin.package:
+        name:
+          - nginx
+          - postgresql
+          - redis-server
+          - dovecot-imapd
+          - unbound
+          - rsyslog
+        state: present
+        update_cache: true
+      when: ansible_os_family == 'Debian'
+
+    - name: Verify daemon binaries landed
+      ansible.builtin.command: "sh -c 'command -v nginx && command -v redis-server && command -v dovecot && command -v unbound'"
+      changed_when: false
+      when: ansible_os_family == 'Debian'
   roles:
     - role: tls

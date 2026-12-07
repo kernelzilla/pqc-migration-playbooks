@@ -1,0 +1,125 @@
+---
+# RabbitMQ >=3.7 ini-style rabbitmq.conf: ssl_options.versions.N pins
+# Erlang ssl protocol versions (tlsv1.3 needs OTP >=22). TLS 1.3 cipher
+# suites are NOT settable via ssl_options.ciphers.* — those govern
+# TLS<=1.2 only; and ECDHE groups aren't ini-exposable at all (Erlang's
+# ssl derives them from the OTP release + linked OpenSSL — recorded as
+# a finding). Older ssl_options.versions.* entries are commented out so
+# only the managed floor remains.
+
+- name: Probe rabbitmq.conf locations
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ ['/etc/rabbitmq/rabbitmq.conf', '/usr/local/etc/rabbitmq/rabbitmq.conf', '/usr/pkg/etc/rabbitmq/rabbitmq.conf', '/opt/rabbitmq/etc/rabbitmq.conf'] + (pqc_tls_rabbitmq_extra_paths
+    | default([])) }}"
+  register: pqc_tls_rabbitmq_stat
+  changed_when: false
+  check_mode: false
+
+- name: Resolve rabbitmq.conf path
+  ansible.builtin.set_fact:
+    pqc_tls_rabbitmq_conf: >-
+      {{ pqc_tls_rabbitmq_stat.results
+         | selectattr('stat.exists')
+         | map(attribute='stat.path') | first | default('') }}
+
+- name: Detect legacy Erlang-term config (not ini-editable)
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/rabbitmq/rabbitmq.config
+    - /etc/rabbitmq/advanced.config
+    - /usr/local/etc/rabbitmq/advanced.config
+    - /usr/pkg/etc/rabbitmq/advanced.config
+  register: pqc_tls_rabbitmq_erlang_cfg
+  changed_when: false
+  check_mode: false
+
+- name: Record Erlang-term config finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'rabbitmq', 'type': 'erlang_config', 'detail': item + ' exists — Erlang-term config can override ini values;
+      audit for ssl_options there'}] }}"
+  loop: "{{ pqc_tls_rabbitmq_erlang_cfg.results | selectattr('stat.exists') | map(attribute='stat.path') | list }}"
+
+- name: Record missing-config finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'rabbitmq', 'type': 'config_missing', 'detail': 'no rabbitmq.conf found in probed paths — not creating one
+      (a bare ssl_options file without listeners is harmless, but cert paths cannot be assumed); review advanced.config/sysconfig'}] }}"
+  when: pqc_tls_rabbitmq_conf == ''
+
+- name: Note TLS listener presence
+  ansible.builtin.shell: "grep -nE '^\\s*listeners\\.ssl\\.[a-z0-9_.-]+\\s*=' {{ pqc_tls_rabbitmq_conf | quote }} 2>/dev/null || true"
+  register: pqc_tls_rabbitmq_listeners
+  changed_when: false
+  check_mode: false
+  when: pqc_tls_rabbitmq_conf != ''
+
+- name: Record TLS-listener findings
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'rabbitmq', 'type': 'listener_state', 'detail': detail}] }}"
+  vars:
+    detail: >-
+      {{ pqc_tls_rabbitmq_listeners.stdout_lines | default([]) | join('; ')
+         if pqc_tls_rabbitmq_listeners.stdout_lines | default([]) | length > 0
+         else 'no listeners.ssl.* directive in ' + pqc_tls_rabbitmq_conf + ' — TLS listener not configured' }}
+  when:
+    - pqc_tls_rabbitmq_conf != ''
+    - pqc_tls_rabbitmq_listeners is not skipped
+
+- name: Audit existing ssl_options.versions entries
+  ansible.builtin.shell: "grep -nsE '^\\s*ssl_options\\.versions\\.[0-9]+\\s*=' {{ pqc_tls_rabbitmq_conf | quote }} 2>/dev/null || true"
+  register: pqc_tls_rabbitmq_versions
+  changed_when: false
+  check_mode: false
+  when: pqc_tls_rabbitmq_conf != ''
+
+- name: Record superseded ssl_options.versions findings
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'rabbitmq', 'type': 'superseded_directive', 'detail': item}] }}"
+  loop: "{{ pqc_tls_rabbitmq_versions.stdout_lines | default([]) }}"
+  when: pqc_tls_rabbitmq_versions is not skipped
+
+- name: Comment out all existing ssl_options.versions entries
+  ansible.builtin.replace:
+    path: "{{ pqc_tls_rabbitmq_conf }}"
+    regexp: "^(\\s*)ssl_options\\.versions\\.[0-9]+\\s*=\\s*(.*)$"
+    replace: "\\1# pqc: superseded — see backup\\n\\1# ssl_options.versions = \\2"
+    backup: true
+  when:
+    - pqc_tls_rabbitmq_conf != ''
+    - pqc_tls_rabbitmq_versions.stdout | default('') | length > 0
+    - pqc_tls_capable.rabbitmq.capability | default('skip') not in ['skip', 'runtime_floor']
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload rabbitmq
+
+- name: Write managed ssl_options.versions block
+  ansible.builtin.blockinfile:
+    path: "{{ pqc_tls_rabbitmq_conf }}"
+    marker: "# {mark} ANSIBLE MANAGED pqc tls"
+    backup: true
+    block: |
+      # kernelzilla.pqc — TLS floor for the Erlang ssl app.
+      # TLS 1.3 cipher suites are not configurable here; ECDHE/hybrid
+      # groups are governed by the OTP release + linked OpenSSL.
+      ssl_options.versions.1 = tlsv1.3
+      {% if pqc_tls_allow_tls12 | bool %}
+      ssl_options.versions.2 = tlsv1.2
+      # TLS 1.2 exception floor: CNSA 1.0 (P-384/AES-256-GCM/SHA-384).
+      ssl_options.ciphers.1 = ECDHE-ECDSA-AES256-GCM-SHA384
+      ssl_options.ciphers.2 = ECDHE-RSA-AES256-GCM-SHA384
+      ssl_options.ciphers.3 = DHE-RSA-AES256-GCM-SHA384
+      {% endif %}
+  when:
+    - pqc_tls_rabbitmq_conf != ''
+    - pqc_tls_capable.rabbitmq.capability | default('skip') not in ['skip', 'runtime_floor']
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload rabbitmq
+
+- name: Record TLS1.3-cipher/group limitation finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'rabbitmq', 'type': 'groups_via_runtime', 'detail': 'rabbitmq.conf (ini) cannot express TLS1.3 cipher suites
+      or ECDHE/hybrid groups (advanced.config {ssl_options,[{eccs,...}]} only); negotiated groups ride the Erlang/OTP ssl defaults against the linked OpenSSL — verify
+      with rabbitmqctl list_channels or openssl s_client on 5671'}] }}"
+  when:
+    - pqc_tls_rabbitmq_conf != ''
+    - pqc_tls_capable.rabbitmq.capability | default('skip') not in ['skip', 'runtime_floor']

@@ -15,6 +15,9 @@
     mode: "{{ pqc_contain_report_mode }}"
     owner: "{{ pqc_contain_report_owner }}"
     backup: true
+  # Output artifact, not a config change — embedded record_date
+  # rolls at midnight and would report changed.
+  changed_when: false
   loop: "{{ pqc_contain_findings_eff | default([]) }}"
   loop_control:
     label: "{{ item.service | default(item.product) }}"
@@ -28,6 +31,9 @@
     mode: "{{ pqc_contain_report_mode }}"
     owner: "{{ pqc_contain_report_owner }}"
     backup: true
+  # Output artifact, not a config change — embedded record_date
+  # rolls at midnight and would report changed.
+  changed_when: false
   loop: "{{ pqc_contain_findings_eff | default([]) }}"
   loop_control:
     label: "{{ item.service | default(item.product) }}"
@@ -59,7 +65,7 @@
   ansible.builtin.set_fact:
     pqc_contain_counts:
       exceptions: "{{ pqc_contain_findings_eff | default([]) | length }}"
-      conditional_exceptions: "{{ pqc_contain_findings_eff | default([]) | selectattr('classification', 'defined') | selectattr('classification', 'equalto',
-        'CONDITIONAL-EXCEPTION') | list | length }}"
+      conditional_exceptions: "{{ pqc_contain_findings_eff | default([]) | selectattr('classification', 'defined') | selectattr('classification', 'equalto', 'CONDITIONAL-EXCEPTION')
+        | list | length }}"
       violations: "{{ pqc_contain_findings_eff | default([]) | selectattr('classification', 'defined') | selectattr('classification', 'equalto', 'VIOLATION') | list
         | length }}"

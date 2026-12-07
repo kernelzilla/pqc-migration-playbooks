@@ -44,7 +44,7 @@
     sw: "{{ pqc_verify_swan.stdout | default('') if pqc_verify_swan is defined else '' }}"
   ansible.builtin.set_fact:
     pqc_verify_findings: "{{ pqc_verify_findings | default([]) + [{'name': 'ipsec:strongswan', 'category': 'ipsec', 'algorithm': sw | regex_search('AES[^\\s]*|ML_KEM[^\\\
-      s,]*') | default(''), 'classification': 'unmeasured' if sw | length == 0 else 'pq-ready' if (sw is search('(?i)/KE\\d+_ML_KEM') and not (sw is search('(?i)CURVE_25519|ECP|MODP')))
+      s,]*') | default('', true), 'classification': 'unmeasured' if sw | length == 0 else 'pq-ready' if (sw is search('(?i)/KE\\d+_ML_KEM') and not (sw is search('(?i)CURVE_25519|ECP|MODP')))
       else 'hybrid' if sw is search('(?i)KE\\d+_ML_KEM|ML_KEM') else 'classical-only', 'nistQuantumSecurityLevel': 256 if sw is search('ML_KEM_1024') else 192 if
       sw is search('ML_KEM_768') else 0, 'non_nist': false, 'evidence': sw | truncate(400), 'floor_met': sw is search('(?i)ML_KEM') | bool, 'remediation': '' if sw
       is search('(?i)ML_KEM') else 'configure RFC 9370 addke/ke1_ proposals (roles/vpn)'}] }}"
@@ -56,7 +56,7 @@
     lw: "{{ pqc_verify_lw.stdout | default('') if pqc_verify_lw is defined else '' }}"
   ansible.builtin.set_fact:
     pqc_verify_findings: "{{ pqc_verify_findings | default([]) + [{'name': 'ipsec:libreswan', 'category': 'ipsec', 'algorithm': lw | regex_search('(?i)ml_kem[^\\\
-      s,]*|ppk[^\\s,]*') | default(''), 'classification': 'unmeasured' if lw | length == 0 else 'hybrid' if lw is search('(?i)ml_kem') else 'hybrid' if lw is search('(?i)ppk')
+      s,]*|ppk[^\\s,]*') | default('', true), 'classification': 'unmeasured' if lw | length == 0 else 'hybrid' if lw is search('(?i)ml_kem') else 'hybrid' if lw is search('(?i)ppk')
       else 'classical-only', 'nistQuantumSecurityLevel': 192 if lw is search('(?i)ml_kem_768') else 0, 'non_nist': lw is search('(?i)ppk') and not (lw is search('(?i)ml_kem')),
       'evidence': lw | truncate(400), 'floor_met': lw is search('(?i)ml_kem|ppk') | bool, 'remediation': '' if lw is search('(?i)ml_kem|ppk') else 'libreswan >=5.4
       + addke1=ml_kem_768 (roles/vpn)'}] }}"

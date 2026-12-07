@@ -45,14 +45,142 @@ pqc_tls_daemons: []
 pqc_tls_restart_services: []
 
 # Ports used for post-change s_client verification per daemon type
+# (best-effort — only probed when the daemon's TLS listener exists)
 pqc_tls_verify_ports:
   nginx: [443]
   apache: [443]
   haproxy: [443]
   lighttpd: [443]
   postfix: [465]
+  postgres: [5432]
+  mysql: [3306]
+  mariadb: [3306]
+  redis: [6379]
+  mongodb: [27017]
+  memcached: [11211]
+  rabbitmq: [5671]
+  mosquitto: [8883]
+  dovecot: [993, 995]
+  exim: [465]
+  slapd: [636]
+  squid: [3129]
+  vsftpd: [990]
+  proftpd: [990]
+  pure_ftpd: [990]
+  stunnel: [443]
+  unbound: [853]
+
+# Daemons probed for presence but never OpenSSL-configurable
+# (JVM/Go/other runtimes → runtime_floor findings, no config writes)
+pqc_tls_runtime_daemons:
+  - elasticsearch
+  - kafka
+  - zookeeper
+  - etcd
+  - prometheus
+  - grafana
+  - caddy
+  - traefik
+  - envoy
+  - dirsrv
+  - rsyslog
 
 # Drop-in file locations
 pqc_tls_nginx_dropin_dir: /etc/nginx/conf.d
 pqc_tls_apache_dropin_dir: /etc/apache2/conf-enabled
 pqc_tls_apache_dropin_dir_rhel: /etc/httpd/conf.d
+
+# --- postgres ---
+# Per-surface enable flag (in addition to pqc_tls_daemons filtering)
+pqc_tls_postgres_enabled: true
+# Drop-in filename written into Debian-style conf.d dirs
+pqc_tls_postgres_dropin_name: 00-pqc-tls.conf
+# Extra conf.d dirs / postgresql.conf candidates probed first
+pqc_tls_postgres_extra_confd_dirs: []
+pqc_tls_postgres_extra_conf_paths: []
+
+# --- mysql ---
+pqc_tls_mysql_enabled: true
+# Drop-in dir override (empty = probe standard conf.d locations)
+pqc_tls_mysql_dropin_dir: ""
+# Named 99-* so included order beats earlier pins within the dir
+pqc_tls_mysql_dropin_name: 99-pqc-tls.cnf
+
+# --- mariadb ---
+pqc_tls_mariadb_enabled: true
+pqc_tls_mariadb_dropin_dir: ""
+pqc_tls_mariadb_dropin_name: 99-pqc-tls.cnf
+
+# --- redis ---
+pqc_tls_redis_enabled: true
+# redis.conf path override (empty = probe /etc/redis, /etc, /usr/local,
+# /usr/pkg locations)
+pqc_tls_redis_conf_path: ""
+
+# --- mongodb ---
+pqc_tls_mongodb_enabled: true
+# mongod.conf path override (empty = probe /etc, /usr/local/etc,
+# /usr/pkg/etc)
+pqc_tls_mongod_conf_path: ""
+
+# --- memcached ---
+pqc_tls_memcached_enabled: true
+# memcached config path override (empty = probe /etc, /etc/sysconfig,
+# /usr/local/etc, /usr/pkg/etc)
+pqc_tls_memcached_conf_path: ""
+
+# --- dovecot ---
+# Drop-in name inside conf.d — conf.d is glob-included and LATER files
+# win, so the name must sort after distributor files (10-ssl.conf).
+pqc_tls_dovecot_dropin_name: 99-pqc.conf
+
+# --- exim ---
+# Debian split-config macro file under conf.d/main/ — must sort before
+# 03_exim4-config_tlsoptions, which expands MAIN_TLS_REQUIRE_CIPHERS /
+# REMOTE_SMTP_TLS_REQUIRECIPHERS into the generated config.
+pqc_tls_exim_macro_file: 00_pqc
+
+# --- slapd ---
+# Extra slapd.conf/slapd.d candidate paths appended to the probe list
+# (nonstandard installs, containers).
+pqc_tls_slapd_extra_paths: []
+
+# --- rabbitmq ---
+# Extra rabbitmq.conf candidate paths appended to the probe list.
+pqc_tls_rabbitmq_extra_paths: []
+
+# --- mosquitto ---
+# Opt-in: write a `listener 8883` TLS block when the config has no
+# listeners. Requires BOTH certfile and keyfile paths to exist — a TLS
+# listener without certs fails startup (never strand the broker).
+pqc_tls_mosquitto_enable_default_listener: false
+pqc_tls_mosquitto_certfile: ""
+pqc_tls_mosquitto_keyfile: ""
+
+# --- squid ---
+# Explicit squid.conf path override; empty = probe standard
+# Debian/RHEL/SuSE/FreeBSD/NetBSD locations
+pqc_tls_squid_conf: ""
+
+# --- vsftpd ---
+pqc_tls_vsftpd_conf: ""
+# Opt-in: force TLS for all local logins and data transfers
+# (ssl_enable + force_local_*_ssl). Breaks cleartext FTP clients —
+# audit-only by default.
+pqc_tls_vsftpd_require_ssl: false
+
+# --- proftpd ---
+pqc_tls_proftpd_conf: ""
+
+# --- pure_ftpd ---
+pqc_tls_pure_ftpd_conf: ""
+# Opt-in: set `TLS 2` — refuse cleartext FTP sessions entirely.
+# pure-ftpd has no min-TLS-version directive; protocol floor comes
+# from OpenSSL defaults (TLS1.2+ disabled-below since 1.0.50).
+pqc_tls_pure_ftpd_require_tls: false
+
+# --- stunnel ---
+pqc_tls_stunnel_conf: ""
+
+# --- unbound ---
+pqc_tls_unbound_conf: ""

@@ -1,4 +1,4 @@
-# fluxcapacitor.pqc — `pki` role
+# kernelzilla.pqc — `pki` role
 
 Private/test PKI post-quantum migration: ML-DSA CA roots (NSA
 PP-26-4956 step 3), certificate reissuance pipeline (step 4),

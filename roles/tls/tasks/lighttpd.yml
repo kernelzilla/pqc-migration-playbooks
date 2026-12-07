@@ -10,8 +10,8 @@
          else ('mbedtls' if (pqc_tls_capable.lighttpd.linked_libs | default('') | regex_search('mbedtls'))
          else 'openssl') }}
     pqc_tls_lighttpd_version: >-
-      {{ (pqc_tls_capable.lighttpd.build_info | default('')
-          | regex_replace('^.*?([0-9]+\.[0-9]+\.[0-9]+).*$', '\1')) }}
+      {{ (pqc_tls_capable.lighttpd.build_info | default('', true)
+          | regex_search('[0-9]+\.[0-9]+\.[0-9]+') | default('', true)) }}
 
 - name: Warn on non-OpenSSL lighttpd builds
   ansible.builtin.debug:
@@ -29,7 +29,9 @@
           lighttpd {{ pqc_tls_lighttpd_version }} >=1.4.83 already
           includes X25519MLKEM768 in default groups; only stale pins
           need removal.
-      when: pqc_tls_lighttpd_version is version('1.4.83', '>=')
+      when:
+        - pqc_tls_lighttpd_version | length > 0
+        - pqc_tls_lighttpd_version is version('1.4.83', '>=')
 
     - name: Write ssl-conf-cmd Groups for older builds
       ansible.builtin.blockinfile:
@@ -42,6 +44,7 @@
         - /etc/lighttpd/lighttpd.conf
         - /usr/local/etc/lighttpd/lighttpd.conf
       when:
+        - pqc_tls_lighttpd_version | length > 0
         - pqc_tls_lighttpd_version is version('1.4.83', '<')
         - not (pqc_dry_run | bool)
       ignore_errors: true

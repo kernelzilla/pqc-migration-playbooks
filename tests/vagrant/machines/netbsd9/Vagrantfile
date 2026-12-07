@@ -1,4 +1,4 @@
-# NetBSD 9 target for fluxcapacitor.pqc VM testing.
+# NetBSD 9 target for kernelzilla.pqc VM testing.
 # No libvirt NetBSD 10 box exists on Vagrant Cloud (checked 2026); 9 is the latest available.
 Vagrant.configure("2") do |config|
   config.vm.box = "generic/netbsd9"

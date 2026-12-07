@@ -1,6 +1,8 @@
 ---
 galaxy_info:
-  author: fluxcapacitor.pqc
+  role_name: contain
+  namespace: kernelzilla
+  author: kernelzilla.pqc
   description: NSA step-6 containment — exception records, opt-in segmentation, scheduled weak-crypto detection, SIEM stub
   license: Apache-2.0
   min_ansible_version: "2.16"

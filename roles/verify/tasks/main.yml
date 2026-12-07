@@ -30,7 +30,8 @@
         pqc_verify_has_oqs: "{{ 'oqsprovider' in (pqc_verify_toolchain.results[1].stdout | default('')) }}"
         pqc_verify_tls_groups_ok: "{{ pqc_verify_toolchain.results[0].stdout | regex_search('\\d+\\.\\d+\\.\\d+') | default('0.0.0', true) is version('3.5', '>=')
           }}"
-        pqc_verify_ssh_ver: "{{ pqc_verify_toolchain.results[3].stdout | regex_search('OpenSSH_[0-9.]+') | default('') | regex_search('[0-9.]+') | default('0') }}"
+        pqc_verify_ssh_ver: "{{ pqc_verify_toolchain.results[3].stdout | regex_search('OpenSSH_[0-9.]+') | default('', true) | regex_search('[0-9.]+') | default('0',
+          true) }}"
         pqc_verify_tools: "{{ pqc_verify_toolchain.results[4].stdout | default('') }}"
       tags: [verify]
 

@@ -96,7 +96,7 @@
 - name: Record daemon linked-library findings
   ansible.builtin.set_fact:
     pqc_inventory_findings: "{{ pqc_inventory_findings + [ {'domain': 'tls', 'component': 'daemon-linked-' ~ item.item.daemon, 'version': (item.stdout_lines | default([])
-      | first | default('')) | regex_replace('^.*([0-9]+\\.[0-9]+(\\.[0-9]+)?).*$', '\\1'), 'status': 'detected' if (item.stdout | default('') | trim | length > 0)
+      | first | default('')) | regex_search('[0-9]+\\.[0-9]+(\\.[0-9]+)?') | default('', true), 'status': 'detected' if (item.stdout | default('') | trim | length > 0)
       else 'not_detected', 'classification': 'hybrid_capable' if (item.stdout | default('') | regex_search('libssl\\.so\\.3|libssl\\.so\\.3[0-9]')) and pqc_inventory_capable.openssl_native_pqc
       | default(false) else 'unknown', 'rationale': 'TLS capability is the LINKED library, not openssl version (digest 7.1)', 'flags': {'internet_facing': true, 'long_lived':
       false, 'mission_critical': false}, 'details': {'build_output': item.stdout | default('')}}] }}"

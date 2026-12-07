@@ -1,4 +1,4 @@
-# fluxcapacitor.pqc — `platform_freebsd` role
+# kernelzilla.pqc — `platform_freebsd` role
 
 FreeBSD 14.x/15.x platform crypto layer. Base OpenSSL/OpenSSH versions
 decide everything; there is no crypto-policies framework — policy is

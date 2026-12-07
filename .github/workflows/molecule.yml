@@ -1,47 +1,47 @@
 ---
 # molecule.yml — role scenario coverage.
 #
-# Honest state of the scaffolded scenarios (verified locally
-# 2026-12-05, molecule 26.12.0 + molecule-plugins[docker] 26.11.0):
+# Current state (verified locally 2026-12-06, molecule 26.12.0 +
+# molecule-plugins[docker] 26.11.0): the scaffold blockers are fixed —
+# `molecule test` on tls passes end-to-end (create → converge →
+# idempotence → verify → destroy) on both platforms.
 #
 # * `roles/*/molecule/default/{converge,verify}.yml` all parse — the
 #   `scenario-syntax` job gates exactly that on every push/PR.
-#   (`molecule syntax` itself is unusable here — see below — so the job
-#   runs `ansible-playbook --syntax-check` with ANSIBLE_ROLES_PATH.)
+#   (`molecule syntax` itself is unusable here, so the job runs
+#   `ansible-playbook --syntax-check` with ANSIBLE_ROLES_PATH.)
 #
-# * `molecule test` does NOT currently pass — locally OR on GitHub-
-#   hosted runners. The blockers live in files this pipeline may not
-#   rewrite (roles/*/molecule/*/molecule.yml, roles/*/meta/main.yml):
-#     1. Every Linux scenario sets `pre_build_image: true` on raw
-#        Docker Hub images (debian:trixie, debian:12, ubuntu:24.04,
-#        almalinux:9/10, rockylinux:9). Those images ship no
-#        /sbin/init, so containers fail to start at `create`
-#        (verified: "exec /sbin/init: no such file or directory").
-#        FIXME: point platforms at prebuilt systemd+ansible images
-#        (e.g. geerlingguy/docker-{debian12,ubuntu2404}-ansible) or
-#        drop `pre_build_image` and prove the generated Dockerfile.
-#     2. Eight roles (contain, pki, platform_debian, platform_rhel,
-#        platform_suse, platform_freebsd, platform_netbsd, verify)
-#        have no galaxy `role_name`/`namespace` in meta/main.yml, so
-#        ansible-compat aborts prerun with "Computed fully qualified
-#        role name of kernelzilla.pqc.<role> does not follow current
-#        galaxy requirements". FIXME: add role_name + namespace.
-#     3. platform_freebsd / platform_netbsd declare `managed: false`
-#        placeholder platforms and no driver → molecule dies with
-#        "Failed to find driver delegated". No Docker path exists for
-#        BSD; their coverage is lint + check-mode + the self-hosted
-#        Vagrant pipeline (e2e-vagrant.yml). See
-#        CONTRIBUTING.md#bsd-testing — no fake green for BSD.
+# * Linux platforms now use geerlingguy/docker-*-ansible images
+#   (debian12/debian13, ubuntu2404, rockylinux9/10, opensuseleap15/16).
+#   These are prebuilt systemd+python images — `pre_build_image: true`
+#   is retained INTENTIONALLY so molecule uses them as-is instead of
+#   building a redundant molecule_local layer (which also fails on
+#   hosts whose docker bridge DNS is broken — see .github/RUNNERS.md).
+#   platform_suse uses `command: /usr/lib/systemd/systemd` (the image's
+#   native init); /bin/bash exits immediately.
 #
-# The `docker` job therefore runs `molecule test` as a continue-on-error
+# * Every role's meta/main.yml now carries galaxy role_name/namespace,
+#   so ansible-compat's prerun no longer aborts on the computed FQCN.
+#
+# * `- lint` was removed from all test_sequences: molecule 26 has no
+#   `molecule lint` subcommand (the command module doesn't exist and
+#   the run dies at the first matrix step). Lint coverage lives in
+#   ci.yml (ansible-lint + yamllint).
+#
+# * platform_freebsd / platform_netbsd keep `managed: false`
+#   placeholder platforms and no driver — there is no Docker path for
+#   BSD. Their coverage is lint + check-mode + the self-hosted Vagrant
+#   pipeline (e2e-vagrant.yml). See CONTRIBUTING.md#bsd-testing —
+#   no fake green for BSD.
+#
+# The `docker` job still runs `molecule test` as a continue-on-error
 # canary over the key roles the spec calls out (tls, ssh, verify). The
-# legs run for real and flip green the day the scenarios are fixed —
-# they are intentionally NOT silent. Drop the job's continue-on-error
-# once a leg stays green for a release cycle.
+# legs run for real — they are intentionally NOT silent. Drop the
+# job's continue-on-error once a leg stays green for a release cycle.
 #
-# GitHub-hosted runners themselves are NOT the blocker: privileged
-# systemd containers with cgroupns_mode: host are the standard pattern
-# and work on ubuntu-latest. If that ever changes, point this job at a
+# GitHub-hosted runners are NOT a blocker: privileged systemd
+# containers with cgroupns_mode: host are the standard pattern and
+# work on ubuntu-latest. If that ever changes, point this job at a
 # self-hosted runner ([self-hosted, docker]) — see .github/RUNNERS.md.
 
 name: molecule
@@ -117,4 +117,6 @@ jobs:
         run: ansible-galaxy collection install community.docker -p "${HOME}/.ansible/collections"
       - name: molecule test
         working-directory: roles/${{ matrix.role }}
+        env:
+          ANSIBLE_ROLES_PATH: ${{ github.workspace }}/roles
         run: molecule test

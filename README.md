@@ -1,4 +1,4 @@
-# flux-capacitor
+# PQC Migration Playbooks
 
 Ansible playbooks, scripts, and collections to convert hosts to **post-quantum
 cryptography (PQC)** by default — as completely and as non-disruptively as
@@ -82,8 +82,6 @@ and CISA guidance, including:
 ## Repository layout
 
 ```
-prompts/pqc-migrate/   Expert-authored prompt set used to generate the
-                       playbooks, roles, collections, and scripts
 docs/                  Research notes and guidance references
 collections/           Ansible collection(s) (generated)
 playbooks/             Top-level playbooks (generated)
@@ -91,14 +89,9 @@ roles/                 Standalone roles (generated)
 scripts/               Supporting scripts (generated)
 ```
 
-## Using the prompt set
-
-`prompts/pqc-migrate/` contains an ordered set of prompts designed to be
-fed to an AI agent (or used as human implementation specs) to build the
-full content of this repository. See
-[`prompts/pqc-migrate/README.md`](prompts/pqc-migrate/README.md).
-
 ## Status
 
-Repository initialized. Content generated from the prompt set lands in
-stages; see the prompt set README for the build order.
+Content is complete: inventory, per-platform policy roles, TLS, SSH,
+VPN, PKI, verification, and containment roles plus the `kernelzilla.pqc`
+collection and orchestrating playbooks. See `docs/` for architecture
+and verification guidance.

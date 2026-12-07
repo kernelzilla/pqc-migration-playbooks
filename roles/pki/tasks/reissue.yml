@@ -22,9 +22,9 @@
 #   anything else                                   → pq_or_unknown_signature
 - name: Perform classification per cert
   vars:
-    sigalg: "{{ item.stdout | regex_search('Signature Algorithm: *([^,\\n]+)') | default('') }}"
-    keybits: "{{ item.stdout | regex_search('Public-Key: *\\((\\d+) bit') | default('0') | regex_search('\\d+') | int }}"
-    curve: "{{ item.stdout | regex_search('NIST CURVE: *([^\\n]+)') | default('') | trim }}"
+    sigalg: "{{ item.stdout | regex_search('Signature Algorithm: *([^,\\n]+)') | default('', true) }}"
+    keybits: "{{ item.stdout | regex_search('Public-Key: *\\((\\d+) bit') | default('0', true) | regex_search('\\d+') | default('0', true) | int }}"
+    curve: "{{ item.stdout | regex_search('NIST CURVE: *([^\\n]+)') | default('', true) | trim }}"
     is_eddsa: "{{ sigalg | regex_search('(?i)ed25519|ed448|eddsa') | bool }}"
     is_low_rsa: "{{ sigalg | regex_search('(?i)rsa') | bool and keybits < 3072 }}"
     is_low_ecdsa: "{{ sigalg | regex_search('(?i)ecdsa') | bool and curve not in ['P-384', 'P-521', 'secp384r1', 'secp521r1'] }}"
@@ -32,8 +32,8 @@
   ansible.builtin.set_fact:
     pqc_pki_findings: "{{ pqc_pki_findings | default([]) + [{'type': 'deprecated_signature' if (is_eddsa or is_low_rsa or is_low_ecdsa) else 'classical_signature'
       if is_classical else 'pq_or_unknown_signature', 'signature_algorithm': sigalg, 'cert': item.item.src_csr_or_cert, 'cn': item.item.cn | default(''), 'owner':
-      item.item.owner | default(''), 'expiry': item.stdout | regex_search('notAfter=([^\\n]+)') | default(''), 'fingerprint': item.stdout | regex_search('SHA256 Fingerprint=([^\\\
-      n]+)') | default(''), 'priority': 'top' if is_eddsa else 'high' if (is_low_rsa or is_low_ecdsa) else 'normal', 'reissue_target': 'secp384r1' if not (item.item.relying_party_pq
+      item.item.owner | default(''), 'expiry': item.stdout | regex_search('notAfter=([^\\n]+)') | default('', true), 'fingerprint': item.stdout | regex_search('SHA256 Fingerprint=([^\\\
+      n]+)') | default('', true), 'priority': 'top' if is_eddsa else 'high' if (is_low_rsa or is_low_ecdsa) else 'normal', 'reissue_target': 'secp384r1' if not (item.item.relying_party_pq
       | default(true) | bool) else 'composite' if (pqc_pki_composite_available | bool and pqc_pki_alg_class | default('') == 'composite') else 'mldsa'}] }}"
   loop: "{{ pqc_pki_cert_class.results | default([]) }}"
   loop_control:
@@ -105,6 +105,8 @@
     mode: "0644"
     content: "{{ {'generated_at': ansible_date_time.iso8601 | default(''), 'ca_algorithm': pqc_pki_ca_alg_eff | default(''), 'entries': pqc_pki_findings | default([])
       | selectattr('type', 'defined') | select('match', '.*signature.*') | list} | to_nice_json }}"
+  # Output artifact, not a config change — generated_at always differs.
+  changed_when: false
   when:
     - pqc_pki_cert_inventory | length > 0
     - not (pqc_dry_run | bool)

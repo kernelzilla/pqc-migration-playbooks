@@ -1,0 +1,12 @@
+# Managed by kernelzilla.pqc — PostgreSQL TLS floor.
+# ssl=on remains the operator's call; this file only constrains the
+# protocol floor once TLS is enabled (pg_hba.conf hostssl + certs).
+ssl_min_protocol_version = '{{ pqc_tls_postgres_floor }}'
+{% if pqc_tls_postgres_ssl_groups | bool %}
+# RFC 10024 hybrid groups (PostgreSQL 18+ / OpenSSL 3.5 ssl_groups).
+# X25519 retained for ClientHello-fragmentation tolerance (digest 7.2).
+ssl_groups = '{{ pqc_tls_effective_groups }}'
+{% else %}
+# ssl_groups requires PostgreSQL 18 + native OpenSSL 3.5 — groups come
+# from openssl.cnf [system_default_sect] managed by the same role.
+{% endif %}

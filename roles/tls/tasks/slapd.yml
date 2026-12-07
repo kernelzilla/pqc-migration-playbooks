@@ -1,0 +1,224 @@
+---
+# slapd (OpenLDAP): static slapd.conf edited only when it exists —
+# cn=config (slapd.d) is runtime-managed and gets a finding instead.
+# Protocol numbering is OpenLDAP's: 3.1=TLS1.0 ... 3.3=TLS1.2,
+# 3.4=TLS1.3 (requires OpenLDAP >=2.5). TLSProtocolMin is IGNORED on
+# GnuTLS builds — protocol/group policy goes in the TLSCipherSuite
+# priority string. TLSECName is OpenSSL-only and takes a colon list on
+# modern OpenSSL; OpenLDAP sets NO curve by default, so it must be
+# written for ECDHE/PQC groups to negotiate.
+
+- name: Detect slapd TLS backend from linked libraries
+  ansible.builtin.set_fact:
+    pqc_tls_slapd_backend: >-
+      {{ 'gnutls' if (pqc_tls_capable.slapd.linked_libs | default('') | regex_search('libgnutls'))
+         else ('nss' if (pqc_tls_capable.slapd.linked_libs | default('') | regex_search('libnss'))
+         else 'openssl') }}
+
+- name: Record non-OpenSSL backend finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'slapd', 'type': 'gnutls_runtime' if pqc_tls_slapd_backend == 'gnutls' else 'nss_runtime', 'detail': 'slapd
+      links ' + pqc_tls_slapd_backend + ' — TLSECName/TLSProtocolMin semantics differ; ' + ('curves+protocol floor must ride the TLSCipherSuite priority string' if
+      pqc_tls_slapd_backend == 'gnutls' else 'NSS-based build has no OpenSSL group path')}] }}"
+  when: pqc_tls_slapd_backend != 'openssl'
+
+- name: Probe packaged GnuTLS version for GnuTLS-linked slapd
+  ansible.builtin.shell: |
+    v=$(dpkg-query -W -f='${Version}' libgnutls30 2>/dev/null \
+        || rpm -q --qf '%{VERSION}' gnutls 2>/dev/null \
+        || pkg info -x 'gnutls*' 2>/dev/null | head -1 | sed 's/^gnutls-//;s/_.*$//' \
+        || pkg_info -Q gnutls 2>/dev/null | head -1 | sed 's/^gnutls-//' \
+        || true)
+    echo "pkg_gnutls_version=${v:-unknown}"
+  register: pqc_tls_slapd_gnutls_probe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_tls_slapd_backend == 'gnutls'
+
+- name: Resolve observed GnuTLS version for slapd
+  ansible.builtin.set_fact:
+    pqc_tls_slapd_gnutls_version: >-
+      {{ (pqc_tls_slapd_gnutls_probe.stdout | default('')
+          | regex_search('pkg_gnutls_version=([0-9]+\.[0-9]+(\.[0-9]+)?)', '\1')
+          | default([], true) | first | default('', true)) }}
+  when: pqc_tls_slapd_backend == 'gnutls'
+
+- name: Warn on pre-3.8 GnuTLS for slapd
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: slapd links GnuTLS
+      {{ pqc_tls_slapd_gnutls_version | default('unknown', true) }}
+      (<3.8 — no GROUP-X25519-MLKEM768 priority keyword). Recording a
+      finding only; no TLSCipherSuite write.
+  when:
+    - pqc_tls_slapd_backend == 'gnutls'
+    - not (pqc_tls_slapd_gnutls_version | length > 0 and pqc_tls_slapd_gnutls_version is version('3.8', '>='))
+
+- name: Extract slapd version from build info
+  ansible.builtin.set_fact:
+    pqc_tls_slapd_version: >-
+      {{ (pqc_tls_capable.slapd.build_info | default('', true)
+          | regex_search('[0-9]+\.[0-9]+\.[0-9]+') | default('', true)) }}
+
+- name: Probe slapd.conf and slapd.d locations
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ ['/etc/openldap/slapd.conf', '/etc/ldap/slapd.conf', '/usr/local/etc/openldap/slapd.conf', '/usr/pkg/etc/openldap/slapd.conf', '/etc/openldap/slapd.d',
+    '/etc/ldap/slapd.d', '/usr/local/etc/openldap/slapd.d', '/usr/pkg/etc/openldap/slapd.d', '/var/lib/openldap/openldap-data'] + (pqc_tls_slapd_extra_paths | default([]))
+    }}"
+  register: pqc_tls_slapd_stat
+  changed_when: false
+  check_mode: false
+
+- name: Resolve slapd.conf path / cn=config presence
+  ansible.builtin.set_fact:
+    pqc_tls_slapd_conf: >-
+      {{ pqc_tls_slapd_stat.results
+         | selectattr('stat.exists')
+         | rejectattr('stat.isdir')
+         | map(attribute='stat.path') | first | default('') }}
+    pqc_tls_slapd_cnconfig: >-
+      {{ pqc_tls_slapd_stat.results
+         | selectattr('stat.isdir')
+         | map(attribute='stat.path') | first | default('') }}
+
+- name: Record cn=config runtime finding when no slapd.conf
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'slapd', 'type': 'cn_config_runtime', 'detail': 'dynamic config at ' + pqc_tls_slapd_cnconfig + ' — no slapd.conf
+      to edit; set olcTLSProtocolMin/olcTLSCipherSuite/olcTLSECName via ldapmodify on cn=config'}] }}"
+  when:
+    - pqc_tls_slapd_conf == ''
+    - pqc_tls_slapd_cnconfig != ''
+
+- name: Record missing-config finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'slapd', 'type': 'config_missing', 'detail': 'no slapd.conf or slapd.d found — staged nothing'}] }}"
+  when:
+    - pqc_tls_slapd_conf == ''
+    - pqc_tls_slapd_cnconfig == ''
+
+- name: Determine OpenLDAP >=2.5 (TLSProtocolMin 3.4 support)
+  ansible.builtin.set_fact:
+    pqc_tls_slapd_ge25: >-
+      {{ pqc_tls_slapd_version | length > 0 and pqc_tls_slapd_version is version('2.5', '>=') }}
+
+- name: Record OpenLDAP <2.5 finding (no TLSProtocolMin 3.4)
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'slapd', 'type': 'tls13_unsupported', 'detail': 'slapd ' + (pqc_tls_slapd_version | default('?', true))
+      + ' <2.5 — TLSProtocolMin 3.4 (TLS1.3) not supported; pinning 3.3 (TLS1.2 floor) with CNSA 1.0 ciphers'}] }}"
+  when:
+    - pqc_tls_slapd_backend == 'openssl'
+    - not (pqc_tls_slapd_ge25 | bool)
+
+- name: Build GnuTLS priority string for GnuTLS-linked slapd
+  ansible.builtin.set_fact:
+    pqc_tls_slapd_gnutls_map:
+      X25519MLKEM768: GROUP-X25519-MLKEM768
+      SecP256r1MLKEM768: GROUP-SECP256R1-MLKEM768
+      SecP384r1MLKEM1024: GROUP-SECP384R1-MLKEM1024
+      MLKEM768: GROUP-MLKEM768
+      MLKEM1024: GROUP-MLKEM1024
+      X25519: GROUP-X25519
+      prime256v1: GROUP-SECP256R1
+      secp256r1: GROUP-SECP256R1
+      secp384r1: GROUP-SECP384R1
+      secp521r1: GROUP-SECP521R1
+  when: pqc_tls_slapd_backend == 'gnutls'
+
+- name: Compute mappable GnuTLS group list for slapd
+  ansible.builtin.set_fact:
+    pqc_tls_slapd_gnutls_groups: >-
+      {{ pqc_tls_effective_groups | default('') | split(':')
+         | select('in', pqc_tls_slapd_gnutls_map.keys() | list)
+         | map('extract', pqc_tls_slapd_gnutls_map) | list }}
+  when: pqc_tls_slapd_backend == 'gnutls'
+
+- name: Resolve slapd GnuTLS priority string
+  ansible.builtin.set_fact:
+    pqc_tls_slapd_priority: >-
+      NORMAL:-VERS-TLS-ALL:+VERS-TLS1.3{{ ':+VERS-TLS1.2' if pqc_tls_allow_tls12 | bool else '' }}{{
+        ':-GROUP-ALL:+' + pqc_tls_slapd_gnutls_groups | join(':+') if pqc_tls_slapd_gnutls_groups | default([]) | length > 0 else ''
+        }}:%SERVER_PRECEDENCE
+  when: pqc_tls_slapd_backend == 'gnutls'
+
+- name: Audit existing slapd TLS directives
+  ansible.builtin.shell: "grep -nsE '^\\s*(TLSProtocolMin|TLSCipherSuite|TLSECName|TLSDHParamFile|TLSRandFile)\\s' {{ pqc_tls_slapd_conf | quote }} 2>/dev/null ||
+    true"
+  register: pqc_tls_slapd_directives
+  changed_when: false
+  check_mode: false
+  when: pqc_tls_slapd_conf != ''
+
+- name: Record existing-directive findings
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'slapd', 'type': 'superseded_directive', 'detail': item}] }}"
+  loop: "{{ pqc_tls_slapd_directives.stdout_lines | default([]) }}"
+  when: pqc_tls_slapd_directives is not skipped
+
+- name: Check slapd.conf has a backend boundary
+  ansible.builtin.shell: "grep -nE '^\\s*database\\s' {{ pqc_tls_slapd_conf | quote }} 2>/dev/null || true"
+  register: pqc_tls_slapd_dbline
+  changed_when: false
+  check_mode: false
+  when: pqc_tls_slapd_conf != ''
+
+- name: Record missing-backend finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'slapd', 'type': 'incomplete_config', 'detail': pqc_tls_slapd_conf + ' has no database backend section —
+      TLS globals still valid at top of file'}] }}"
+  when:
+    - pqc_tls_slapd_dbline is defined
+    - pqc_tls_slapd_dbline is not skipped
+    - pqc_tls_slapd_dbline.stdout_lines | default([]) | length == 0
+
+- name: Comment out superseded slapd TLS directives
+  ansible.builtin.replace:
+    path: "{{ pqc_tls_slapd_conf }}"
+    regexp: "^(\\s*)(TLSProtocolMin|TLSCipherSuite|TLSECName)\\s+(.*)$"
+    replace: "\\1# pqc: superseded by managed block — see backup\\n\\1# \\2 \\3"
+    backup: true
+  when:
+    - pqc_tls_slapd_conf != ''
+    - pqc_tls_slapd_directives.stdout | default('') | length > 0
+    - pqc_tls_capable.slapd.capability | default('skip') not in ['skip', 'runtime_floor']
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload slapd
+
+- name: Insert PQC TLS block at top of slapd.conf global section
+  ansible.builtin.blockinfile:
+    path: "{{ pqc_tls_slapd_conf }}"
+    marker: "# {mark} ANSIBLE MANAGED pqc tls"
+    # BOF, not insertbefore-regex: blockinfile anchors on the LAST
+    # 'database' match, which would land global TLS options inside a
+    # backend section. Globals are valid at the very top.
+    insertbefore: BOF
+    backup: true
+    block: |
+      {% if pqc_tls_slapd_backend == 'gnutls' %}
+      # kernelzilla.pqc — GnuTLS build: TLSCipherSuite takes a priority
+      # string; TLSProtocolMin/TLSECName are ignored on GnuTLS. Needs
+      # GnuTLS >=3.8 for GROUP-X25519-MLKEM768.
+      TLSCipherSuite {{ pqc_tls_slapd_priority }}
+      {% elif pqc_tls_slapd_backend == 'openssl' %}
+      # kernelzilla.pqc — TLS 1.3 floor (3.4 = TLS1.3, OpenLDAP >=2.5)
+      # + RFC 10024 hybrid curves. OpenLDAP ships no default curve —
+      # TLSECName is required for any ECDHE/PQC key exchange.
+      TLSProtocolMin {{ '3.4' if (pqc_tls_slapd_ge25 | bool) else '3.3' }}
+      {% if pqc_tls_capable.slapd.capability | default('skip') in ['native', 'oqsprovider'] %}
+      TLSECName {{ pqc_tls_effective_groups }}
+      {% endif %}
+      {% if (pqc_tls_allow_tls12 | bool) or not (pqc_tls_slapd_ge25 | bool) %}
+      # TLS<=1.2 floor: CNSA 1.0 ciphers (TLS 1.3 suites are not
+      # configurable via TLSCipherSuite).
+      TLSCipherSuite ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:DHE-RSA-AES256-GCM-SHA384
+      {% endif %}
+      {% endif %}
+  when:
+    - pqc_tls_slapd_conf != ''
+    - pqc_tls_slapd_backend in ['openssl', 'gnutls']
+    - pqc_tls_capable.slapd.capability | default('skip') not in ['skip', 'runtime_floor']
+    - pqc_tls_slapd_backend == 'openssl' or (pqc_tls_slapd_gnutls_groups | default([]) | length > 0)
+    - pqc_tls_slapd_backend == 'openssl' or (pqc_tls_slapd_gnutls_version | length > 0 and pqc_tls_slapd_gnutls_version is version('3.8', '>='))
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload slapd

@@ -4644,5 +4644,5 @@
     "host": "ubuntu2404",
     "mode": "dry_run",
     "profile": "hybrid",
-    "schema": "fluxcapacitor.pqc/conversion-report/1"
+    "schema": "kernelzilla.pqc/conversion-report/1"
 }

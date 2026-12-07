@@ -19,7 +19,7 @@
 
 - name: Release-track bucketing (non-overlapping)
   vars:
-    v: "{{ ansible_distribution_version | default('0') }}"
+    v: "{{ ansible_distribution_version | default('0', true) }}"
   ansible.builtin.set_fact:
     pqc_rhel_release_track: >-
       {{ '10.3+' if v is version('10.3', '>=')

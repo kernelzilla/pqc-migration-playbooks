@@ -1,4 +1,4 @@
-# FreeBSD 14 target for fluxcapacitor.pqc VM testing.
+# FreeBSD 14 target for kernelzilla.pqc VM testing.
 # generic/* boxes manage their own ssh.shell/nfs settings — keep this minimal.
 Vagrant.configure("2") do |config|
   config.vm.box = "generic/freebsd14"

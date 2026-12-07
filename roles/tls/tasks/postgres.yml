@@ -1,0 +1,165 @@
+---
+# PostgreSQL: TLS 1.3 floor via ssl_min_protocol_version (PG12+).
+# ssl_groups (PG18+ on native OpenSSL 3.5) carries the RFC 10024
+# hybrid list; older builds inherit openssl.cnf system_default_sect
+# Groups (openssl.yml). ssl=on is never written — enabling TLS is the
+# operator's call (cert paths, pg_hba hostssl); ssl=off clusters get a
+# finding instead. Debian conf.d drop-ins preferred; RHEL/SLES/BSD
+# postgresql.conf gets a marker block.
+
+- name: Gate postgres on TLS capability
+  ansible.builtin.debug:
+    msg: >-
+      postgres skipped: capability '{{
+      pqc_tls_capable.postgres.capability | default('skip') }}'
+      or pqc_tls_postgres_enabled=false.
+  when:
+    - pqc_tls_capable.postgres.capability | default('skip') in ['skip', 'runtime_floor'] or not (pqc_tls_postgres_enabled | bool)
+
+- name: Record postgres capability-skip finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'postgres', 'type': 'capability_skip', 'detail': 'capability=' ~ (pqc_tls_capable.postgres.capability |
+      default('skip')) ~ ' — no OpenSSL PQ path; no config written'}] }}"
+  when: pqc_tls_capable.postgres.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Record postgres operator-disable finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'postgres', 'type': 'disabled', 'detail': 'pqc_tls_postgres_enabled=false — surface skipped by operator'}]
+      }}"
+  when: not (pqc_tls_postgres_enabled | bool)
+
+- name: Configure postgres TLS floor
+  when:
+    - pqc_tls_postgres_enabled | bool
+    - pqc_tls_capable.postgres.capability | default('skip') not in ['skip', 'runtime_floor']
+  block:
+    - name: Resolve postgres major version
+      ansible.builtin.set_fact:
+        pqc_tls_postgres_major: >-
+          {{ (pqc_tls_capable.postgres.build_info | default('')
+              | regex_search('[0-9]+') | default('0', true)) | int }}
+
+    - name: Resolve postgres TLS floor and ssl_groups eligibility
+      ansible.builtin.set_fact:
+        pqc_tls_postgres_floor: "{{ 'TLSv1.2' if pqc_tls_allow_tls12 | bool else 'TLSv1.3' }}"
+        pqc_tls_postgres_ssl_groups: >-
+          {{ pqc_tls_postgres_major | int >= 18
+             and pqc_tls_capable.postgres.capability == 'native' }}
+
+    - name: Record postgres version findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [item] }}"
+      loop:
+        - surface: postgres
+          type: version_unknown
+          detail: "could not parse a major version from build_info — TLS floor not written"
+        - surface: postgres
+          type: no_protocol_floor
+          detail: "PostgreSQL <12 has no ssl_min_protocol_version GUC — TLS floor cannot be written; enforce pg_hba hostssl and the CNSA floor manually"
+      when:
+        - (item.type == 'version_unknown' and pqc_tls_postgres_major | int == 0) or (item.type == 'no_protocol_floor' and pqc_tls_postgres_major | int > 0 and
+          pqc_tls_postgres_major | int < 12)
+      loop_control:
+        label: "{{ item.type }}"
+
+    - name: Probe Debian-style postgres conf.d directories
+      ansible.builtin.shell: "for d in {{ pqc_tls_postgres_extra_confd_dirs | join(' ') }} /etc/postgresql/*/main/conf.d /usr/local/etc/postgresql/conf.d /etc/postgresql/conf.d
+        /usr/pkg/etc/postgresql/conf.d; do [ -d \"$d\" ] && echo \"$d\"; done; true"
+      register: pqc_tls_postgres_confd
+      changed_when: false
+      check_mode: false
+
+    - name: Locate postgresql.conf files (non-Debian layouts)
+      ansible.builtin.shell: "for f in {{ pqc_tls_postgres_extra_conf_paths | join(' ') }} /var/lib/pgsql/*/data/postgresql.conf /var/lib/pgsql/data/postgresql.conf
+        /var/db/postgres/data*/postgresql.conf /usr/pkg/pgsql/data/postgresql.conf /usr/local/pgsql/data/postgresql.conf /var/postgres/data/postgresql.conf; do [
+        -f \"$f\" ] && echo \"$f\"; done; true"
+      register: pqc_tls_postgres_conf
+      changed_when: false
+      check_mode: false
+
+    - name: Audit existing postgres ssl directives
+      ansible.builtin.shell: "for p in {{ pqc_tls_postgres_extra_conf_paths | join(' ') }} /etc/postgresql/*/main /var/lib/pgsql/data /var/lib/pgsql/*/data /var/db/postgres/data*
+        /usr/pkg/pgsql/data /usr/local/pgsql/data /var/postgres/data; do [ -e \"$p\" ] && grep -rnsE '^\\s*#?\\s*(ssl|ssl_min_protocol_version|ssl_max_protocol_version|ssl_ciphers|ssl_ecdh_curve|ssl_groups)[[:space:]]*='
+        \"$p\" /dev/null; done 2>/dev/null; true"
+      register: pqc_tls_postgres_audit
+      changed_when: false
+      check_mode: false
+
+    - name: Record ssl=off finding (TLS disabled — operator decision)
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'postgres', 'type': 'tls_not_enabled', 'detail': item ~ ' — enabling TLS is the operator call (ssl_cert_file
+          / pg_hba hostssl)'}] }}"
+      loop: "{{ pqc_tls_postgres_audit.stdout_lines | default([]) | select('search', 'ssl\\s*=\\s*.?off') | reject('search', '[0-9]+:\\s*#') | list }}"
+
+    - name: Record weak protocol floor findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'postgres', 'type': 'weak_protocol_floor', 'detail': item}] }}"
+      loop: "{{ pqc_tls_postgres_audit.stdout_lines | default([]) | select('search', 'ssl_min_protocol_version') | reject('search', '[0-9]+:\\s*#') | reject('search',
+        'TLSv1[._]?3') | reject('search', pqc_tls_postgres_floor) | list }}"
+
+    - name: Record weak ssl_ciphers findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'postgres', 'type': 'weak_ciphers', 'detail': item}] }}"
+      loop: "{{ pqc_tls_postgres_audit.stdout_lines | default([]) | select('search', 'ssl_ciphers') | reject('search', '[0-9]+:\\s*#') | select('search', 'RC4|3DES|MD5|aNULL|eNULL|EXPORT|LOW|MEDIUM|ADH|SHA1[^0-9]')
+        | list }}"
+
+    - name: Record pinned ssl_ecdh_curve findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'postgres', 'type': 'pinned_curve', 'action': 'replace', 'detail': item}] }}"
+      loop: "{{ pqc_tls_postgres_audit.stdout_lines | default([]) | select('search', 'ssl_ecdh_curve') | reject('search', '[0-9]+:\\s*#') | list }}"
+
+    - name: Replace pinned ssl_ecdh_curve with CNSA floor
+      ansible.builtin.replace:
+        path: "{{ item.split(':')[0] }}"
+        regexp: "^(\\s*)ssl_ecdh_curve\\s*=.*$"
+        replace: "\\1ssl_ecdh_curve = 'secp384r1'  # pqc: pinned curve replaced — CNSA 1.0 floor (TLS1.3 groups via ssl_groups/openssl.cnf)"
+        backup: true
+      loop: "{{ pqc_tls_postgres_audit.stdout_lines | default([]) | select('search', 'ssl_ecdh_curve') | reject('search', '[0-9]+:\\s*#') | map('regex_replace',
+        '^([^:]+):.*$', '\\1') | unique | list }}"
+      when:
+        - pqc_tls_postgres_audit.stdout | default('') | length > 0
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload postgres
+
+    - name: Write TLS floor drop-in into conf.d dirs
+      ansible.builtin.template:
+        src: postgres-pqc-tls.conf.j2
+        dest: "{{ item }}/{{ pqc_tls_postgres_dropin_name }}"
+        mode: "0644"
+        backup: true
+      loop: "{{ pqc_tls_postgres_confd.stdout_lines | default([]) }}"
+      when:
+        - pqc_tls_postgres_major | int >= 12
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload postgres
+
+    - name: Write TLS floor block into postgresql.conf
+      ansible.builtin.blockinfile:
+        path: "{{ item }}"
+        marker: "# {mark} ANSIBLE MANAGED pqc tls floor"
+        backup: true
+        block: "{{ lookup('ansible.builtin.template', 'postgres-pqc-tls.conf.j2') }}"
+      loop: "{{ pqc_tls_postgres_conf.stdout_lines | default([]) }}"
+      when:
+        - pqc_tls_postgres_confd.stdout_lines | default([]) | length == 0
+        - pqc_tls_postgres_major | int >= 12
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload postgres
+
+    - name: Record postgres group-delegation finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'postgres', 'type': 'no_group_knob', 'detail': 'ssl_groups requires PostgreSQL 18 + native OpenSSL 3.5
+          — groups delegated to openssl.cnf system_default_sect / crypto-policies (openssl.yml)'}] }}"
+      when:
+        - pqc_tls_postgres_major | int >= 12
+        - not (pqc_tls_postgres_ssl_groups | bool)
+
+    - name: Record postgres configured finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'postgres', 'type': 'configured', 'detail': 'ssl_min_protocol_version=' ~ pqc_tls_postgres_floor ~ '
+          staged' ~ ('; ssl_groups=' ~ pqc_tls_effective_groups if pqc_tls_postgres_ssl_groups | bool else '; groups via openssl.cnf/policy') ~ '; restart gated on
+          pqc_tls_restart_services'}] }}"
+      when:
+        - pqc_tls_postgres_major | int >= 12
+        - (pqc_tls_postgres_confd.stdout_lines | default([]) | length > 0) or (pqc_tls_postgres_conf.stdout_lines | default([]) | length > 0)
+        - not (pqc_dry_run | bool)

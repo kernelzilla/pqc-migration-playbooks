@@ -43,8 +43,8 @@
 - name: Classify each probe
   vars:
     out: "{{ item.stdout | default('') }}"
-    grp: "{{ (out | regex_search('Negotiated TLS1\\.3 group: *([^, \\n]+)') | default('') or (out | regex_search('Server Temp Key: *([^, \\n]+)') | default('')))
-      | regex_search('[A-Za-z0-9_]+') | default('') }}"
+    grp: "{{ (out | regex_search('Negotiated TLS1\\.3 group: *([^, \\n]+)') | default('', true) or (out | regex_search('Server Temp Key: *([^, \\n]+)') | default('',
+      true))) | regex_search('[A-Za-z0-9_]+') | default('', true) }}"
     hybrid_groups: "x25519mlkem768|secp256r1mlkem768|secp384r1mlkem1024|x25519_mlkem768|p256_mlkem768|p384_mlkem1024|x448_mlkem768"
     pure_groups: "mlkem512|mlkem768|mlkem1024|ml-kem-512|ml-kem-768|ml-kem-1024"
   ansible.builtin.set_fact:

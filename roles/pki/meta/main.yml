@@ -1,6 +1,8 @@
 ---
 galaxy_info:
-  author: fluxcapacitor.pqc
+  role_name: pki
+  namespace: kernelzilla
+  author: kernelzilla.pqc
   description: Private/test PKI post-quantum CA and certificate reissuance (ML-DSA, opt-in experimental composite)
   license: Apache-2.0
   min_ansible_version: "2.16"

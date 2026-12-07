@@ -1,4 +1,4 @@
-# fluxcapacitor.pqc — `verify` role
+# kernelzilla.pqc — `verify` role
 
 Read-only verification layer answering per host, with evidence:
 **which crypto surfaces actually negotiate post-quantum algorithms

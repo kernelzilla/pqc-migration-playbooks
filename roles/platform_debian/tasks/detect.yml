@@ -18,7 +18,7 @@
 - name: Track bucket (one vars file per supported release)
   vars:
     rel: "{{ ansible_distribution_release | default('') }}"
-    ver: "{{ ansible_distribution_version | default('') }}"
+    ver: "{{ ansible_distribution_version | default('0', true) }}"
   ansible.builtin.set_fact:
     pqc_debian_track: >-
       {{ 'ubuntu-24.04' if ansible_distribution == 'Ubuntu' and ver is version('24.04', '>=') and ver is version('25.04', '<')
@@ -36,9 +36,9 @@
 
 - name: Version facts
   ansible.builtin.set_fact:
-    pqc_deb_openssl_ver: "{{ pqc_deb_probe.results[0].stdout | trim | regex_search('\\d+\\.\\d+\\.\\d+\\w*') | default('0.0.0') }}"
-    pqc_deb_openssh_ver: "{{ pqc_deb_probe.results[1].stdout | trim | regex_search('\\d+\\.\\d+p?\\d*') | default('0') }}"
-    pqc_deb_gnutls_ver: "{{ pqc_deb_probe.results[3].stdout | trim | regex_search('\\d+\\.\\d+\\.\\d+') | default('0') }}"
+    pqc_deb_openssl_ver: "{{ pqc_deb_probe.results[0].stdout | trim | regex_search('\\d+\\.\\d+\\.\\d+\\w*') | default('0.0.0', true) }}"
+    pqc_deb_openssh_ver: "{{ pqc_deb_probe.results[1].stdout | trim | regex_search('\\d+\\.\\d+p?\\d*') | default('0', true) }}"
+    pqc_deb_gnutls_ver: "{{ pqc_deb_probe.results[3].stdout | trim | regex_search('\\d+\\.\\d+\\.\\d+') | default('0', true) }}"
     pqc_deb_providers: "{{ pqc_deb_probe.results[5].stdout | default('') }}"
 
 - name: Capability gates

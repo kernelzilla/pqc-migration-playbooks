@@ -20,13 +20,12 @@
     - name: Build auto-discovered findings
       ansible.builtin.set_fact:
         pqc_contain_findings_eff: "{{ pqc_contain_findings + ([{'product': 'racoon', 'service': 'isakmp', 'port': '500/udp', 'algorithm': 'IKEv1-DH', 'classification':
-          'EXCEPTION', 'reason_unfixable': 'abandoned IKEv1 daemon, upstream dead since 2014 — no PQ path exists', 'criticality': 'high', 'owner': 'unassigned',
-          'path_forward': 'disable and replace with strongSwan >=6.0.2 before 2030-12-31'}] if (pqc_contain_probe.results[0].stdout | default('') | length > 0)
-          else []) + ([{'product': 'openssh', 'service': 'sshd', 'port': '22/tcp', 'algorithm': 'classical-kex-only', 'classification': 'EXCEPTION',
-          'reason_unfixable': 'no PQ KEX in effective config or capability list', 'criticality': 'high', 'owner': 'unassigned', 'path_forward': 'OpenSSH >=10.0
-          upgrade or backport before 2030-12-31'}] if ((pqc_contain_probe.results[1].stdout | default('') | length > 0) and (pqc_contain_probe.results[2].stdout |
-          default('') | length == 0) and 'mlkem' not in (pqc_contain_probe.results[1].stdout | default('')) and 'sntrup' not in
-          (pqc_contain_probe.results[1].stdout | default(''))) else []) }}"
+          'EXCEPTION', 'reason_unfixable': 'abandoned IKEv1 daemon, upstream dead since 2014 — no PQ path exists', 'criticality': 'high', 'owner': 'unassigned', 'path_forward':
+          'disable and replace with strongSwan >=6.0.2 before 2030-12-31'}] if (pqc_contain_probe.results[0].stdout | default('') | length > 0) else []) + ([{'product':
+          'openssh', 'service': 'sshd', 'port': '22/tcp', 'algorithm': 'classical-kex-only', 'classification': 'EXCEPTION', 'reason_unfixable': 'no PQ KEX in effective
+          config or capability list', 'criticality': 'high', 'owner': 'unassigned', 'path_forward': 'OpenSSH >=10.0 upgrade or backport before 2030-12-31'}] if ((pqc_contain_probe.results[1].stdout
+          | default('') | length > 0) and (pqc_contain_probe.results[2].stdout | default('') | length == 0) and 'mlkem' not in (pqc_contain_probe.results[1].stdout
+          | default('')) and 'sntrup' not in (pqc_contain_probe.results[1].stdout | default(''))) else []) }}"
 
 - name: Use provided findings directly when given
   ansible.builtin.set_fact:

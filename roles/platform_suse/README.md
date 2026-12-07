@@ -1,4 +1,4 @@
-# fluxcapacitor.pqc — `platform_suse` role
+# kernelzilla.pqc — `platform_suse` role
 
 SUSE-family crypto-policies layer: SLES 15 SP6/SP7, SLES 16.x,
 openSUSE Leap 15.6/16.0, Tumbleweed. Mirrors `platform_rhel` structure

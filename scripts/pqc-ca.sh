@@ -70,7 +70,7 @@ cmd_init() {
     rsa3072)   KEYARGS="-newkey rsa:3072" ;;
     *)         KEYARGS="-newkey $ALG" ;;
   esac
-  # shellcheck disable=SC2086
+  # shellcheck disable=SC2086,SC2046
   "$OPENSSL_BIN" req $KEYARGS -x509 -nodes $(provider_flags) \
     -keyout "$DIR/ca.key" -out "$DIR/ca.pem" \
     -subj "/CN=$CN/OU=$ou" -days "$DAYS"
@@ -80,14 +80,14 @@ cmd_init() {
 }
 
 cmd_issue() {
-  CSR=""; OUT=""; LCN=""
+  CSR=""; OUT=""
   while [ $# -gt 0 ]; do case $1 in
     -d) DIR=$2; shift 2;; -c) CSR=$2; shift 2;; -o) OUT=$2; shift 2;;
-    -n) LCN=$2; shift 2;; --composite) COMPOSITE=1; shift;;
+    -n) shift 2;; --composite) COMPOSITE=1; shift;;
     *) usage >&2; exit 3;; esac; done
   [ -f "$DIR/ca.pem" ] && [ -f "$DIR/ca.key" ] || { echo "ERROR: no CA in $DIR — run init first" >&2; exit 1; }
   [ -n "$CSR" ] && [ -n "$OUT" ] || { usage >&2; exit 3; }
-  # shellcheck disable=SC2086
+  # shellcheck disable=SC2086,SC2046
   "$OPENSSL_BIN" x509 -req -in "$CSR" -CA "$DIR/ca.pem" -CAkey "$DIR/ca.key" \
     -CAcreateserial -out "$OUT" -days "$LEAF_DAYS" $(provider_flags) 2>/dev/null
   sig=$("$OPENSSL_BIN" x509 -in "$OUT" -noout -text | awk -F': ' '/Signature Algorithm/{print $2; exit}')

@@ -1,8 +1,8 @@
 ---
 galaxy_info:
   role_name: tls
-  namespace: fluxcapacitor
-  author: flux-capacitor contributors
+  namespace: kernelzilla
+  author: PQC Migration Playbooks contributors
   description: >-
     Hybrid post-quantum TLS 1.3 key exchange (RFC 10024): detect the
     OpenSSL library each TLS daemon actually links, enable

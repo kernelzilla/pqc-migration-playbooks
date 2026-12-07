@@ -1,0 +1,278 @@
+---
+# Exim's TLS surface forks hard on the linked library:
+#   * Debian exim4 links GnuTLS — tls_require_ciphers takes a GnuTLS
+#     priority string. GnuTLS >=3.8 exposes GROUP-X25519-MLKEM768;
+#     older builds get a warning + gnutls_runtime finding, no write.
+#   * OpenSSL-linked builds (FreeBSD ports, self-built) use tls_eccurve
+#     (curve list, OpenSSL >=1.1.1 for multiple values), openssl_options
+#     (+no_tlsv1_2 forces TLS 1.3), and tls_require_ciphers as an
+#     OpenSSL cipher list governing TLS<=1.2 only — TLS 1.3 cipher
+#     suites are NOT configurable.
+# Debian split config (conf.d/main/) takes macros consumed by
+# update-exim4.conf; monolithic files get a managed block in the main
+# section (before the first 'begin').
+
+- name: Detect exim TLS backend from linked libraries
+  ansible.builtin.set_fact:
+    pqc_tls_exim_backend: >-
+      {{ 'gnutls' if (pqc_tls_capable.exim.linked_libs | default('') | regex_search('libgnutls')) else 'openssl' }}
+
+- name: Probe exim -bV library lines and packaged GnuTLS version
+  ansible.builtin.shell: |
+    b=$(command -v exim4 || command -v exim || true)
+    [ -n "$b" ] && $b -bV 2>&1 | grep -iE 'library version|gnutls|openssl' | head -6
+    v=$(dpkg-query -W -f='${Version}' libgnutls30 2>/dev/null \
+        || rpm -q --qf '%{VERSION}' gnutls 2>/dev/null \
+        || pkg info -x 'gnutls*' 2>/dev/null | head -1 | sed 's/^gnutls-//;s/_.*$//' \
+        || pkg_info -Q gnutls 2>/dev/null | head -1 | sed 's/^gnutls-//' \
+        || true)
+    echo "pkg_gnutls_version=${v:-unknown}"
+  register: pqc_tls_exim_libprobe
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Resolve observed GnuTLS version
+  ansible.builtin.set_fact:
+    pqc_tls_exim_gnutls_version: >-
+      {{ (pqc_tls_exim_libprobe.stdout | default('')
+          | regex_search('GnuTLS:\s*([0-9]+\.[0-9]+(\.[0-9]+)?)', '\1')
+          | default([], true) | first | default(''))
+         or (pqc_tls_exim_libprobe.stdout | default('')
+             | regex_search('pkg_gnutls_version=([0-9]+\.[0-9]+(\.[0-9]+)?)', '\1')
+             | default([], true) | first | default(''))
+         or '' }}
+
+- name: Record gnutls_runtime finding for GnuTLS-linked exim
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'exim', 'type': 'gnutls_runtime', 'detail': 'exim links ' + (pqc_tls_capable.exim.linked_libs | default('')
+      | regex_search('libgnutls\\S*') | default('libgnutls', true)) + '; observed GnuTLS ' + (pqc_tls_exim_gnutls_version | default('unknown', true)) + ' — GROUP-X25519-MLKEM768
+      needs >=3.8'}] }}"
+  when: pqc_tls_exim_backend == 'gnutls'
+
+- name: Warn on pre-3.8 GnuTLS (no hybrid groups in priority strings)
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: exim links GnuTLS {{ pqc_tls_exim_gnutls_version | default('unknown', true) }}
+      (<3.8 — no GROUP-X25519-MLKEM768 priority keyword). Recording a
+      finding only; TLS floor is left to the CNSA 1.0 classical policy.
+  when:
+    - pqc_tls_exim_backend == 'gnutls'
+    - not (pqc_tls_exim_gnutls_version | length > 0 and pqc_tls_exim_gnutls_version is version('3.8', '>='))
+
+- name: Map effective groups to GnuTLS priority keywords
+  ansible.builtin.set_fact:
+    pqc_tls_exim_gnutls_map:
+      X25519MLKEM768: GROUP-X25519-MLKEM768
+      SecP256r1MLKEM768: GROUP-SECP256R1-MLKEM768
+      SecP384r1MLKEM1024: GROUP-SECP384R1-MLKEM1024
+      MLKEM768: GROUP-MLKEM768
+      MLKEM1024: GROUP-MLKEM1024
+      X25519: GROUP-X25519
+      prime256v1: GROUP-SECP256R1
+      secp256r1: GROUP-SECP256R1
+      secp384r1: GROUP-SECP384R1
+      secp521r1: GROUP-SECP521R1
+
+- name: Compute mappable GnuTLS group list
+  ansible.builtin.set_fact:
+    pqc_tls_exim_gnutls_groups: >-
+      {{ pqc_tls_effective_groups | default('') | split(':')
+         | select('in', pqc_tls_exim_gnutls_map.keys() | list)
+         | map('extract', pqc_tls_exim_gnutls_map) | list }}
+
+- name: Build GnuTLS priority string
+  ansible.builtin.set_fact:
+    pqc_tls_exim_priority: >-
+      NORMAL:-VERS-TLS-ALL:+VERS-TLS1.3{{ ':+VERS-TLS1.2' if pqc_tls_allow_tls12 | bool else '' }}{{
+        ':-AES-128-CBC:-AES-128-GCM' if pqc_tls_allow_tls12 | bool else '' }}{{
+        ':-GROUP-ALL:+' + pqc_tls_exim_gnutls_groups | join(':+') if pqc_tls_exim_gnutls_groups | length > 0 else '' }}:%SERVER_PRECEDENCE
+
+- name: Record unmapped-group findings
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'exim', 'type': 'unmapped_group', 'detail': 'no GnuTLS GROUP- keyword for ' + item}] }}"
+  loop: "{{ pqc_tls_effective_groups | default('') | split(':') | difference(pqc_tls_exim_gnutls_map.keys() | list) | list }}"
+  when: pqc_tls_exim_backend == 'gnutls'
+
+- name: Best-effort validate the priority string via gnutls-cli
+  ansible.builtin.shell: |
+    if command -v gnutls-cli >/dev/null 2>&1; then
+      gnutls-cli --priority '{{ pqc_tls_exim_priority }}' --list >/dev/null 2>&1
+      echo "validated_rc=$?"
+    else
+      echo "validated_rc=missing"
+    fi
+  register: pqc_tls_exim_prio_check
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when:
+    - pqc_tls_exim_backend == 'gnutls'
+    - pqc_tls_exim_gnutls_version | length > 0 and pqc_tls_exim_gnutls_version is version('3.8', '>=')
+
+- name: Record rejected-priority-string finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'exim', 'type': 'priority_rejected', 'detail': 'gnutls-cli rejected ' + pqc_tls_exim_priority + ' — no tls_require_ciphers
+      write'}] }}"
+  when:
+    - pqc_tls_exim_prio_check is defined
+    - pqc_tls_exim_prio_check is not skipped
+    - (pqc_tls_exim_prio_check.stdout | default('') | regex_search('validated_rc=([0-9]+)', '\1') | default([], true) | first | default('0')) != '0'
+
+- name: Probe exim config layout
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/exim4/conf.d/main
+    - /etc/exim4/exim4.conf.template
+    - /etc/exim4/exim4.conf
+    - /etc/exim/exim.conf
+    - /etc/exim.conf
+    - /usr/local/etc/exim/configure
+    - /usr/pkg/etc/exim/exim.conf
+  register: pqc_tls_exim_stat
+  changed_when: false
+  check_mode: false
+
+- name: Resolve split-config dir and monolithic config path
+  ansible.builtin.set_fact:
+    pqc_tls_exim_split_main: >-
+      {{ pqc_tls_exim_stat.results
+         | selectattr('stat.isdir')
+         | map(attribute='stat.path') | first | default('') }}
+    pqc_tls_exim_conf: >-
+      {{ pqc_tls_exim_stat.results
+         | selectattr('stat.exists')
+         | rejectattr('stat.isdir')
+         | map(attribute='stat.path') | first | default('') }}
+
+- name: Record config-layout finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'exim', 'type': 'layout', 'detail': ('debian split config at ' + pqc_tls_exim_split_main if pqc_tls_exim_split_main
+      != '' else ('monolithic ' + pqc_tls_exim_conf if pqc_tls_exim_conf != '' else 'no exim config found'))}] }}"
+
+- name: Determine OpenSSL-side directive support
+  ansible.builtin.set_fact:
+    pqc_tls_exim_openssl_ge111: >-
+      {{ pqc_tls_openssl_version | default('0', true) is version('1.1.1', '>=') }}
+
+# --- Debian split config: macro file consumed by update-exim4.conf ---
+
+- name: Write conf.d/main macro file for split config
+  ansible.builtin.template:
+    src: exim-pqc-macros.conf.j2
+    dest: "{{ pqc_tls_exim_split_main }}/{{ pqc_tls_exim_macro_file }}"
+    mode: "0644"
+    backup: true
+  register: pqc_tls_exim_macro_result
+  when:
+    - pqc_tls_exim_split_main != ''
+    - pqc_tls_capable.exim.capability | default('skip') not in ['skip', 'runtime_floor']
+    - pqc_tls_exim_backend == 'openssl' or (pqc_tls_exim_gnutls_version | length > 0 and pqc_tls_exim_gnutls_version is version('3.8', '>='))
+    - pqc_tls_exim_backend == 'openssl' or ((pqc_tls_exim_prio_check.stdout | default('') | regex_search('validated_rc=([0-9]+)', '\1') | default([], true) | first | default('0'))
+      in ['0', 'missing'])
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload exim
+
+- name: Regenerate config.autogenerated after macro change
+  ansible.builtin.command: update-exim4.conf
+  register: pqc_tls_exim_regen
+  changed_when: true
+  when:
+    - pqc_tls_exim_macro_result is defined
+    - pqc_tls_exim_macro_result is not skipped
+    - pqc_tls_exim_macro_result.changed | default(false)
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload exim
+
+# --- Monolithic config: supersede + managed block before first 'begin' ---
+
+- name: Audit exim main-section TLS directives
+  ansible.builtin.shell: "grep -nsE '^(tls_require_ciphers|tls_eccurve|openssl_options)\\s*=' {{ pqc_tls_exim_conf | quote }} 2>/dev/null || true"
+  register: pqc_tls_exim_directives
+  changed_when: false
+  check_mode: false
+  when: pqc_tls_exim_split_main == '' and pqc_tls_exim_conf != ''
+
+- name: Audit indented (transport/ACL-level) tls_require_ciphers
+  ansible.builtin.shell: "grep -nsE '^\\s+tls_require_ciphers\\s*=' {{ pqc_tls_exim_conf | quote }} 2>/dev/null || true"
+  register: pqc_tls_exim_transport_tls
+  changed_when: false
+  check_mode: false
+  when: pqc_tls_exim_conf != ''
+
+- name: Record transport-level override findings
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'exim', 'type': 'transport_override', 'detail': item + ' — transport-level tls_require_ciphers is independent
+      of the main option; review per Exim spec ch.43'}] }}"
+  loop: "{{ pqc_tls_exim_transport_tls.stdout_lines | default([]) }}"
+  when: pqc_tls_exim_transport_tls is not skipped
+
+- name: Check main-section terminator exists
+  ansible.builtin.shell: "grep -nE '^\\s*begin\\s+' {{ pqc_tls_exim_conf | quote }} 2>/dev/null || true"
+  register: pqc_tls_exim_begin
+  changed_when: false
+  check_mode: false
+  when: pqc_tls_exim_split_main == '' and pqc_tls_exim_conf != ''
+
+- name: Record malformed-config finding when no 'begin' found
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'exim', 'type': 'malformed_config', 'detail': pqc_tls_exim_conf + ' has no begin keyword — suspicious monolithic
+      config; managed block still written at top of file (main section)'}] }}"
+  when:
+    - pqc_tls_exim_begin is defined
+    - pqc_tls_exim_begin is not skipped
+    - pqc_tls_exim_begin.stdout_lines | default([]) | length == 0
+
+- name: Comment out superseded exim TLS directives
+  ansible.builtin.replace:
+    path: "{{ pqc_tls_exim_conf }}"
+    regexp: "^(tls_require_ciphers|tls_eccurve|openssl_options)\\s*=\\s*(.*)$"
+    replace: "# pqc: superseded by managed block — see backup\n# \\1 = \\2"
+    backup: true
+  when:
+    - pqc_tls_exim_split_main == ''
+    - pqc_tls_exim_conf != ''
+    - pqc_tls_exim_directives.stdout | default('') | length > 0
+    - pqc_tls_capable.exim.capability | default('skip') not in ['skip', 'runtime_floor']
+    - pqc_tls_exim_backend == 'openssl' or (pqc_tls_exim_gnutls_version | length > 0 and pqc_tls_exim_gnutls_version is version('3.8', '>='))
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload exim
+
+- name: Insert PQC TLS block in exim main section
+  ansible.builtin.blockinfile:
+    path: "{{ pqc_tls_exim_conf }}"
+    marker: "# {mark} ANSIBLE MANAGED pqc tls"
+    # BOF, not insertbefore-regex: blockinfile anchors on the LAST
+    # 'begin' match, which would land the block inside a named section.
+    # Main-section options are valid at the very top of the file.
+    insertbefore: BOF
+    backup: true
+    block: |
+      {% if pqc_tls_exim_backend == 'gnutls' %}
+      # kernelzilla.pqc — GnuTLS priority string (>=3.8 hybrid groups).
+      tls_require_ciphers = {{ pqc_tls_exim_priority }}
+      {% else %}
+      # kernelzilla.pqc — RFC 10024 hybrid groups + TLS floor.
+      # TLS 1.3 cipher suites are not configurable; tls_require_ciphers
+      # governs TLS<=1.2 only.
+      {% if pqc_tls_exim_openssl_ge111 | bool and pqc_tls_capable.exim.capability | default('skip') in ['native', 'oqsprovider'] %}
+      tls_eccurve = {{ pqc_tls_effective_groups }}
+      {% endif %}
+      {% if pqc_tls_exim_openssl_ge111 | bool %}
+      openssl_options = +no_sslv2 +no_sslv3 +no_tlsv1 +no_tlsv1_1{{ ' +no_tlsv1_2' if not (pqc_tls_allow_tls12 | bool) else '' }}
+      {% endif %}
+      {% if pqc_tls_allow_tls12 | bool %}
+      tls_require_ciphers = ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:DHE-RSA-AES256-GCM-SHA384
+      {% endif %}
+      {% endif %}
+  when:
+    - pqc_tls_exim_split_main == ''
+    - pqc_tls_exim_conf != ''
+    - pqc_tls_exim_begin.stdout_lines | default([]) | length > 0
+    - pqc_tls_capable.exim.capability | default('skip') not in ['skip', 'runtime_floor']
+    - pqc_tls_exim_backend == 'openssl' or (pqc_tls_exim_gnutls_version | length > 0 and pqc_tls_exim_gnutls_version is version('3.8', '>='))
+    - pqc_tls_exim_backend == 'openssl' or ((pqc_tls_exim_prio_check.stdout | default('') | regex_search('validated_rc=([0-9]+)', '\1') | default([], true) | first | default('0'))
+      in ['0', 'missing'])
+    - not (pqc_dry_run | bool)
+  notify: Validate and reload exim

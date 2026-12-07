@@ -1,4 +1,4 @@
-# fluxcapacitor.pqc — `platform_netbsd` role
+# kernelzilla.pqc — `platform_netbsd` role
 
 NetBSD 10.x/11.x platform crypto layer. No crypto-policies — policy is
 `/etc/openssl/openssl.cnf`, `sshd_config`, rc.conf, and per-daemon

@@ -1,0 +1,178 @@
+---
+# User-key audit — find weak-256 (nistp256 / Ed25519 / sk-*) and
+# deprecated user keys across all home dirs, authorized_keys files,
+# ssh-agent sockets, and GnuPG keyrings. Technique follows
+# sethmlarson.dev "find and upgrade 256-bit curve keys": agent listing
+# plus filesystem scan (agent only sees loaded keys). NEVER modifies or
+# deletes a key — findings only, each tagged with a concrete upgrade
+# path (ssh-mldsa44-ed25519 where OpenSSH >=10.6, else
+# ecdsa-sha2-nistp384; RSA-4096 for hardware/password-manager limits).
+# Cross-checked against sshd -T effective PubkeyAcceptedAlgorithms so
+# every authorized-keys finding also states whether that key would
+# still authenticate post-migration — the stranding analysis.
+
+- name: Enumerate user .ssh directories
+  ansible.builtin.shell: "ls -d /home/*/.ssh /root/.ssh /usr/local/home/*/.ssh /var/home/*/.ssh /usr/pkg/home/*/.ssh 2>/dev/null || true"
+  register: pqc_ssh_user_dirs
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_ssh_userkey_audit | bool
+
+- name: Scan user public keys, authorized_keys, and private key files
+  ansible.builtin.shell: >-
+    for d in {{ pqc_ssh_user_dirs.stdout_lines | default([]) | join(' ') }}; do
+      u=$(basename "$(dirname "$d")");
+      for f in "$d"/*.pub; do
+        [ -f "$f" ] || continue;
+        out=$(ssh-keygen -lf "$f" 2>/dev/null) || continue;
+        bits=$(printf '%s' "$out" | awk '{print $1}');
+        kt=$(printf '%s' "$out" | sed -n 's/.*(\([^)]*\)).*/\1/p');
+        fp=$(printf '%s' "$out" | awk '{print $2}');
+        echo "PUBKEY|$u|$f|$bits|$kt|$fp";
+      done;
+      for f in "$d"/authorized_keys "$d"/authorized_keys2; do
+        [ -f "$f" ] || continue;
+        while IFS= read -r line; do
+          case "$line" in ''|\#*) continue;; esac;
+          kt=$(printf '%s\n' "$line" | awk '{for(i=1;i<=NF;i++) if ($i ~ /^(ssh-|ecdsa-|sk-|mldsa)/) {print $i; break}}');
+          [ -n "$kt" ] && echo "AUTHKEY|$u|$f|$kt";
+        done < "$f";
+      done;
+      for f in "$d"/id_*; do
+        [ -f "$f" ] || continue;
+        case "$f" in *.pub|*.ppk|*-cert.pub) continue;; esac;
+        pub=$(ssh-keygen -y -P '' -f "$f" 2>/dev/null);
+        if [ -n "$pub" ]; then
+          echo "PRIVKEY|$u|$f|$(printf '%s' "$pub" | awk '{print $1}')";
+        elif grep -q 'PRIVATE KEY' "$f" 2>/dev/null; then
+          echo "PRIVKEY|$u|$f|encrypted-or-unknown";
+        fi;
+      done;
+    done
+  register: pqc_ssh_userkey_scan
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when:
+    - pqc_ssh_userkey_audit | bool
+    - pqc_ssh_user_dirs.stdout | default('') | length > 0
+
+- name: Scan reachable ssh-agent sockets for loaded keys
+  ansible.builtin.shell: >-
+    for s in "$SSH_AUTH_SOCK" /tmp/ssh-*/agent.*; do
+      [ -S "$s" ] || continue;
+      SSH_AUTH_SOCK="$s" ssh-add -L 2>/dev/null | while IFS= read -r line; do
+        kt=$(printf '%s\n' "$line" | awk '{print $1}'); echo "AGENT|$s|$kt";
+      done;
+    done
+  register: pqc_ssh_agent_scan
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_ssh_userkey_audit | bool
+
+- name: Scan GnuPG keyrings for 256-bit-curve keys
+  ansible.builtin.shell: >-
+    for d in {{ pqc_ssh_user_dirs.stdout_lines | default([]) | join(' ') }}; do
+      u=$(basename "$(dirname "$d")"); g="$(dirname "$d")/.gnupg";
+      [ -d "$g" ] || continue;
+      su -s /bin/sh -c 'gpg -k --keyid-format long 2>/dev/null' "$u" 2>/dev/null
+        | grep -E '^(pub|sub|sec|ssb)[#>]? +[^/ ]*(25519|256)' | grep -viE 'ky[0-9]|dil[0-9]|ml-?kem|ml-?dsa'
+        | while IFS= read -r line; do echo "GPGKEY|$u|$line"; done;
+    done
+  register: pqc_ssh_gpg_scan
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when:
+    - pqc_ssh_userkey_audit | bool
+    - pqc_ssh_user_dirs.stdout | default('') | length > 0
+
+- name: Read sshd effective acceptance lists (live, not config-file)
+  ansible.builtin.shell: >-
+    { command -v sshd >/dev/null 2>&1 && sshd -T; } 2>/dev/null
+    | grep -iE '^(pubkeyacceptedalgorithms|pubkeyacceptedkeytypes|hostkeyalgorithms)' || true
+  register: pqc_ssh_accepted_algos
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_ssh_userkey_audit | bool
+
+- name: Compute accepted-algorithm lists + upgrade target
+  ansible.builtin.set_fact:
+    pqc_ssh_accepted_pubkey: >-
+      {{ ((pqc_ssh_accepted_algos.stdout_lines | default([])
+          | select('search', '^pubkeyaccepted') | first | default(''))
+          | regex_replace('^\S+\s+', '')) | split(',') | list }}
+    pqc_ssh_effective_hostkey: >-
+      {{ ((pqc_ssh_accepted_algos.stdout_lines | default([])
+          | select('search', '^hostkeyalgorithms') | first | default(''))
+          | regex_replace('^\S+\s+', '')) | split(',') | list }}
+    pqc_ssh_key_upgrade_to: >-
+      {{ 'ssh-mldsa44-ed25519' if pqc_ssh_has_mldsa_sig | default(false)
+         else 'ecdsa-sha2-nistp384' }}
+  when: pqc_ssh_userkey_audit | bool
+
+- name: Classify discovered public keys
+  ansible.builtin.set_fact:
+    pqc_ssh_userkey_classified: "{{ pqc_ssh_userkey_classified | default([]) + [{'user': item.split('|')[1], 'file': item.split('|')[2], 'bits': item.split('|')[3]
+      | default('0') | int, 'keytype': item.split('|')[4] | default(''), 'fingerprint': item.split('|')[5] | default(''), 'class': 'weak_256' if ((item.split('|')[4]
+      | default('')) == 'ED25519' or ((item.split('|')[4] | default('')) == 'ECDSA' and (item.split('|')[3] | default('0') | int) < 384)) else 'deprecated' if ((item.split('|')[4]
+      | default('')) == 'DSA' or ((item.split('|')[4] | default('')) == 'RSA' and (item.split('|')[3] | default('0') | int) < 3072)) else 'pq_auth' if (item.split('|')[4]
+      | default('') | regex_search('MLDSA|ML-DSA')) else 'classical_floor_ok'}] }}"
+  loop: "{{ pqc_ssh_userkey_scan.stdout_lines | default([]) | select('match', '^PUBKEY\\|') | list }}"
+  when: pqc_ssh_userkey_audit | bool
+
+- name: Record per-key findings with upgrade path
+  ansible.builtin.set_fact:
+    pqc_ssh_findings: "{{ pqc_ssh_findings + [{ 'surface': 'ssh-userkeys', 'type': item.class ~ '_user_key', 'user': item.user, 'file': item.file, 'keytype': item.keytype,
+      'bits': item.bits, 'fingerprint': item.fingerprint, 'upgrade_to': pqc_ssh_key_upgrade_to if item.class in ['weak_256', 'deprecated'] else 'none', 'hw_note':
+      ('hardware keys/password managers may only support Ed25519 or RSA — RSA-4096 is the documented stop-gap' if item.class == 'weak_256' else '')}] }}"
+  loop: "{{ pqc_ssh_userkey_classified | default([]) | rejectattr('class', 'equalto', 'classical_floor_ok') | list }}"
+  when: pqc_ssh_userkey_audit | bool
+
+- name: Record authorized_keys acceptance findings (stranding analysis)
+  ansible.builtin.set_fact:
+    pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh-userkeys', 'type': 'authorized_key_acceptance', 'user': item.split('|')[1], 'file': item.split('|')[2],
+      'keytype': item.split('|')[3] | default(''), 'accepted_now': (pqc_ssh_accepted_pubkey | length == 0) or (pqc_ssh_accepted_pubkey | select('search', (item.split('|')[3]
+      | default(''))) | length > 0), 'weak_256': ((item.split('|')[3] | default('')) is search('nistp256|25519')) and not ((item.split('|')[3] | default('')) is search('mldsa'))}]
+      }}"
+  loop: "{{ pqc_ssh_userkey_scan.stdout_lines | default([]) | select('match', '^AUTHKEY\\|') | list }}"
+  when: pqc_ssh_userkey_audit | bool
+
+- name: Record private-key findings (weak-256 / encrypted-unclassified)
+  ansible.builtin.set_fact:
+    pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh-userkeys', 'type': 'weak_256_privkey' if (item.split('|')[3] | default('')) is search('ed25519|nistp256')
+      else 'deprecated_privkey' if (item.split('|')[3] | default('')) is search('ssh-dss') else 'unclassified_privkey', 'user': item.split('|')[1], 'file': item.split('|')[2],
+      'keytype': item.split('|')[3] | default(''), 'upgrade_to': pqc_ssh_key_upgrade_to}] }}"
+  loop: "{{ pqc_ssh_userkey_scan.stdout_lines | default([]) | select('match', '^PRIVKEY\\|') | select('match', 'ed25519|nistp256|ssh-dss|encrypted-or-unknown') |
+    reject('match', 'mldsa') | list }}"
+  when: pqc_ssh_userkey_audit | bool
+
+- name: Record agent-loaded weak-key findings
+  ansible.builtin.set_fact:
+    pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh-userkeys', 'type': 'weak_256_agent_key', 'detail': item, 'upgrade_to': pqc_ssh_key_upgrade_to}] }}"
+  loop: "{{ (pqc_ssh_agent_scan.stdout_lines | default([])) | select('match', 'nistp256|25519') | reject('match', 'mldsa|MLDSA') | list }}"
+  when: pqc_ssh_userkey_audit | bool
+
+- name: Record GPG weak-key findings
+  ansible.builtin.set_fact:
+    pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh-userkeys', 'type': 'weak_256_gpg_key', 'detail': item, 'upgrade_to': 'PQ PGP not yet standardized (v5/v6
+      formats incompatible) — RSA-4096/P-384 subkey meanwhile'}] }}"
+  loop: "{{ pqc_ssh_gpg_scan.stdout_lines | default([]) }}"
+  when: pqc_ssh_userkey_audit | bool
+
+- name: Warn on weak authorized keys that still authenticate
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: user {{ item.user }}'s {{ item.keytype }} key in
+      {{ item.file }} is a weak-256 type still accepted by sshd —
+      rotate to {{ pqc_ssh_key_upgrade_to }}; it stops authenticating
+      once weak types leave PubkeyAcceptedAlgorithms.
+  loop: "{{ pqc_ssh_findings | selectattr('type', 'equalto', 'authorized_key_acceptance') | selectattr('weak_256') | selectattr('accepted_now') | list }}"
+  loop_control:
+    label: "{{ item.user }}:{{ item.file }}"
+  when:
+    - pqc_ssh_userkey_audit | bool
+    - not pqc_strict | bool

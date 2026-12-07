@@ -17,17 +17,19 @@
 - name: Extract CLI OpenSSL version
   ansible.builtin.set_fact:
     pqc_tls_openssl_version: >-
-      {{ (pqc_tls_cli_probe.results[0].stdout_lines | default([]) | first | default(''))
-         | regex_replace('^(OpenSSL|LibreSSL)\s+([0-9]+\.[0-9]+(\.[0-9]+)?[a-z]?).*$', '\2') }}
+      {{ ((pqc_tls_cli_probe.results[0].stdout_lines | default([]) | first | default(''))
+         | regex_search('(OpenSSL|LibreSSL)\s+[0-9]+\.[0-9]+(\.[0-9]+)?[a-z]?') | default('', true))
+         | regex_search('[0-9]+\.[0-9]+(\.[0-9]+)?[a-z]?') | default('', true) }}
     pqc_tls_openssl_ge35: >-
-      {{ (pqc_tls_cli_probe.results[0].stdout_lines | default([]) | first | default(''))
-         | regex_replace('^(OpenSSL|LibreSSL)\s+([0-9]+\.[0-9]+(\.[0-9]+)?[a-z]?).*$', '\2')
+      {{ ((pqc_tls_cli_probe.results[0].stdout_lines | default([]) | first | default(''))
+         | regex_search('(OpenSSL|LibreSSL)\s+[0-9]+\.[0-9]+(\.[0-9]+)?[a-z]?') | default('', true))
+         | regex_search('[0-9]+\.[0-9]+(\.[0-9]+)?[a-z]?') | default('0', true)
          is version('3.5', '>=') }}
     pqc_tls_oqs_active: >-
       {{ 'oqsprovider' in (pqc_tls_cli_probe.results[1].stdout | default('')) }}
 
 - name: Probe daemon binaries and linked TLS libraries
-  ansible.builtin.command: "sh -c '{{ item.probe }}'"
+  ansible.builtin.shell: "{{ item.probe }}"
   loop:
     - daemon: nginx
       probe: "command -v nginx >/dev/null && { nginx -V 2>&1 | head -2; ldd \"$(command -v nginx)\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\.so[^ ]*|libgnutls[^
@@ -42,6 +44,81 @@
     - daemon: postfix
       probe: "command -v postconf >/dev/null && { postconf -h mail_version 2>/dev/null; ldd \"$(command -v postfix 2>/dev/null || command -v postconf)\" 2>/dev/null
         | grep -oE 'libssl\\.so[^ ]*|libcrypto\\.so[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: postgres
+      probe: "b=$(command -v postgres || command -v postmaster || ls /usr/lib/postgresql/*/bin/postgres /usr/local/pgsql/bin/postgres /usr/pkg/bin/postgres /usr/pkg/libexec/postgres
+        2>/dev/null | head -1); [ -n \"$b\" ] && { $b --version 2>&1 | head -1; ldd \"$b\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\.so[^ ]*' | sort -u
+        | tr '\\n' ' '; echo; }"
+    - daemon: mysql
+      probe: "command -v mysqld >/dev/null && ! command -v mariadbd >/dev/null && { mysqld --version 2>&1 | head -1; ldd \"$(command -v mysqld)\" 2>/dev/null | grep
+        -oE 'libssl\\.so[^ ]*|libcrypto\\.so[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: mariadb
+      probe: "command -v mariadbd >/dev/null && { mariadbd --version 2>&1 | head -1; ldd \"$(command -v mariadbd)\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\
+        .so[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: redis
+      probe: "command -v redis-server >/dev/null && { redis-server --version 2>&1 | head -1; ldd \"$(command -v redis-server)\" 2>/dev/null | grep -oE 'libssl\\.so[^
+        ]*|libcrypto\\.so[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: mongodb
+      probe: "b=$(command -v mongod || true); [ -n \"$b\" ] && { $b --version 2>&1 | head -1; ldd \"$b\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\.so[^
+        ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: memcached
+      probe: "command -v memcached >/dev/null && { memcached -V 2>&1 | head -1; memcached -o extended=ssl_version 2>/dev/null | head -1; ldd \"$(command -v memcached)\"\
+        \ 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\.so[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: rabbitmq
+      probe: "command -v rabbitmq-server >/dev/null && { erl -noshell -eval 'io:format(\"~s~n\",[erlang:system_info(otp_release)]),halt().' 2>/dev/null; ldd \"$(command
+        -v beam.smp 2>/dev/null || command -v erl)\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\.so[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: mosquitto
+      probe: "command -v mosquitto >/dev/null && { mosquitto -h 2>&1 | head -1; ldd \"$(command -v mosquitto)\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\
+        .so[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: dovecot
+      probe: "command -v dovecot >/dev/null && { dovecot --version 2>&1 | head -1; ldd \"$(command -v dovecot)\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\
+        .so[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: exim
+      probe: "b=$(command -v exim4 || command -v exim || true); [ -n \"$b\" ] && { $b -bV 2>&1 | head -1; ldd \"$b\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\
+        .so[^ ]*|libgnutls[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: slapd
+      probe: "b=$(command -v slapd || ls /usr/lib/slapd /usr/sbin/slapd /usr/local/libexec/slapd /usr/pkg/libexec/slapd 2>/dev/null | head -1); [ -n \"$b\" ] && {
+        $b -VV 2>&1 | head -1; ldd \"$b\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\.so[^ ]*|libgnutls[^ ]*|libnss[^ ]*' | sort -u | tr '\\n' ' '; echo;
+        }"
+    - daemon: squid
+      probe: "command -v squid >/dev/null && { squid -v 2>&1 | head -2; ldd \"$(command -v squid)\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\.so[^ ]*'
+        | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: vsftpd
+      probe: "command -v vsftpd >/dev/null && { vsftpd -v 2>&1 | head -1; ldd \"$(command -v vsftpd)\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\.so[^ ]*'
+        | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: proftpd
+      probe: "b=$(command -v proftpd || ls /usr/sbin/proftpd /usr/local/sbin/proftpd /usr/pkg/sbin/proftpd 2>/dev/null | head -1); [ -n \"$b\" ] && { $b -V 2>&1 |
+        head -3; ldd \"$b\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\.so[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: pure_ftpd
+      probe: "command -v pure-ftpd >/dev/null && { pure-ftpd -v 2>&1 | head -1; ldd \"$(command -v pure-ftpd)\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\
+        .so[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: stunnel
+      probe: "command -v stunnel >/dev/null && { stunnel -version 2>&1 | head -3; ldd \"$(command -v stunnel)\" 2>/dev/null | grep -oE 'libssl\\.so[^ ]*|libcrypto\\
+        .so[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: unbound
+      probe: "command -v unbound >/dev/null && { unbound -V 2>&1 | grep -iE 'version|ssl' | head -3; ldd \"$(command -v unbound)\" 2>/dev/null | grep -oE 'libssl\\
+        .so[^ ]*|libcrypto\\.so[^ ]*' | sort -u | tr '\\n' ' '; echo; }"
+    - daemon: elasticsearch
+      probe: "(command -v elasticsearch >/dev/null || [ -d /usr/share/elasticsearch ] || [ -d /usr/pkg/java/elasticsearch ]) && echo 'elasticsearch runtime:jvm'"
+    - daemon: kafka
+      probe: "(command -v kafka-server-start.sh >/dev/null || [ -d /opt/kafka ] || [ -d /usr/local/kafka ]) && echo 'kafka runtime:jvm'"
+    - daemon: zookeeper
+      probe: "(command -v zkServer.sh >/dev/null || [ -d /usr/share/zookeeper ] || [ -d /opt/zookeeper ]) && echo 'zookeeper runtime:jvm'"
+    - daemon: etcd
+      probe: "command -v etcd >/dev/null && echo 'etcd runtime:go'"
+    - daemon: prometheus
+      probe: "command -v prometheus >/dev/null && echo 'prometheus runtime:go'"
+    - daemon: grafana
+      probe: "(command -v grafana-server >/dev/null || command -v grafana >/dev/null) && echo 'grafana runtime:go'"
+    - daemon: caddy
+      probe: "command -v caddy >/dev/null && echo 'caddy runtime:go'"
+    - daemon: traefik
+      probe: "command -v traefik >/dev/null && echo 'traefik runtime:go'"
+    - daemon: envoy
+      probe: "command -v envoy >/dev/null && echo 'envoy runtime:boringssl'"
+    - daemon: dirsrv
+      probe: "(command -v dirsrv >/dev/null || ls /usr/sbin/dirsrv /usr/local/sbin/dirsrv /usr/pkg/sbin/dirsrv 2>/dev/null | head -1 | grep -q .) && echo '389ds runtime:nss'"
+    - daemon: rsyslog
+      probe: "command -v rsyslogd >/dev/null && { rsyslogd -v 2>&1 | head -1; echo 'rsyslog gtls-module runtime:gnutls'; }"
   register: pqc_tls_daemon_probe
   changed_when: false
   check_mode: false
@@ -57,9 +134,10 @@
 
 - name: Compute capability per daemon (native / crypto-policies / oqsprovider / skip)
   ansible.builtin.set_fact:
-    pqc_tls_capable: "{{ pqc_tls_capable | combine({item.item.daemon: {'present': true, 'linked_libs': item.stdout | default(''), 'capability': ('native' if pqc_tls_openssl_ge35
-      else 'crypto-policies' if (ansible_os_family in ['RedHat', 'Suse'] and (item.stdout | default('') | regex_search('libssl'))) else 'oqsprovider' if (pqc_tls_oqs_active
-      or (pqc_tls_oqsprovider | bool and pqc_experimental | bool)) else 'skip'), 'build_info': (item.stdout_lines | default([]) | first | default(''))}}) }}"
+    pqc_tls_capable: "{{ pqc_tls_capable | combine({item.item.daemon: {'present': true, 'linked_libs': item.stdout | default(''), 'capability': ('runtime_floor' if
+      (item.stdout | default('') | regex_search('runtime:')) else 'native' if pqc_tls_openssl_ge35 else 'crypto-policies' if (ansible_os_family in ['RedHat', 'Suse']
+      and (item.stdout | default('') | regex_search('libssl'))) else 'oqsprovider' if (pqc_tls_oqs_active or (pqc_tls_oqsprovider | bool and pqc_experimental | bool))
+      else 'skip'), 'build_info': (item.stdout_lines | default([]) | first | default(''))}}) }}"
   loop: "{{ pqc_tls_daemon_probe.results }}"
   loop_control:
     label: "{{ item.item.daemon }}"

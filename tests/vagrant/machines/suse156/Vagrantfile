@@ -1,4 +1,4 @@
-# openSUSE Leap 15.6 (SUSE-family) target for fluxcapacitor.pqc VM testing.
+# openSUSE Leap 15.6 (SUSE-family) target for kernelzilla.pqc VM testing.
 Vagrant.configure("2") do |config|
   config.vm.box = "opensuse/Leap-15.6.x86_64"
   config.vm.hostname = "pqc-suse156"

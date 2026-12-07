@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  author: kernelzilla.pqc
+  description: Thin collection wrapper — authoritative role sources live in the repo top-level roles/ tree
+  license: Apache-2.0
+  min_ansible_version: "2.16"
+  galaxy_tags: [pqc]
+dependencies: []

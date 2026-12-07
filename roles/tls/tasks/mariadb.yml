@@ -1,0 +1,147 @@
+---
+# MariaDB: tls_version floor in a [mariadb] conf.d drop-in. mariadbd
+# has NO group/curve directive — RFC 10024 hybrid groups ride on
+# openssl.cnf system_default_sect / crypto-policies (openssl.yml).
+# require_secure_transport stays the operator's call — audited, never
+# written. tls_version exists since MariaDB 10.4.6 (TLS 1.3 needs the
+# server built against OpenSSL 1.1.1+); older versions get findings.
+
+- name: Gate mariadb on TLS capability
+  ansible.builtin.debug:
+    msg: >-
+      mariadb skipped: capability '{{
+      pqc_tls_capable.mariadb.capability | default('skip') }}'
+      or pqc_tls_mariadb_enabled=false.
+  when:
+    - pqc_tls_capable.mariadb.capability | default('skip') in ['skip', 'runtime_floor'] or not (pqc_tls_mariadb_enabled | bool)
+
+- name: Record mariadb capability-skip finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mariadb', 'type': 'capability_skip', 'detail': 'capability=' ~ (pqc_tls_capable.mariadb.capability | default('skip'))
+      ~ ' — no OpenSSL PQ path; no config written'}] }}"
+  when: pqc_tls_capable.mariadb.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Record mariadb operator-disable finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mariadb', 'type': 'disabled', 'detail': 'pqc_tls_mariadb_enabled=false — surface skipped by operator'}]
+      }}"
+  when: not (pqc_tls_mariadb_enabled | bool)
+
+- name: Configure mariadb TLS floor
+  when:
+    - pqc_tls_mariadb_enabled | bool
+    - pqc_tls_capable.mariadb.capability | default('skip') not in ['skip', 'runtime_floor']
+  block:
+    - name: Resolve mariadbd version and OpenSSL linkage
+      ansible.builtin.set_fact:
+        pqc_tls_mariadb_version: >-
+          {{ (pqc_tls_capable.mariadb.build_info | default('')
+              | regex_search('[0-9]+\.[0-9]+\.[0-9]+') | default('', true)) }}
+        pqc_tls_mariadb_openssl: >-
+          {{ 'libssl' in (pqc_tls_capable.mariadb.linked_libs | default('')) }}
+
+    - name: Resolve mariadb TLS floor eligibility
+      ansible.builtin.set_fact:
+        pqc_tls_mariadb_knob: >-
+          {{ pqc_tls_mariadb_version != '' and pqc_tls_mariadb_version is version('10.4.6', '>=') }}
+
+    - name: Resolve mariadb TLS floor value
+      ansible.builtin.set_fact:
+        pqc_tls_mariadb_floor: >-
+          {{ 'TLSv1.2,TLSv1.3' if pqc_tls_allow_tls12 | bool else 'TLSv1.3' }}
+
+    - name: Record mariadb version/linkage findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [item] }}"
+      loop:
+        - surface: mariadb
+          type: non_openssl_build
+          detail: "mariadbd not linked against libssl (yaSSL/wolfSSL/GnuTLS build) — no openssl.cnf group path; no config written"
+        - surface: mariadb
+          type: version_unknown
+          detail: "could not parse mariadbd version from build_info — tls_version floor not written"
+        - surface: mariadb
+          type: no_tls_knob
+          detail: "mariadbd {{ pqc_tls_mariadb_version }} <10.4.6 has no tls_version option — TLS floor cannot be written"
+      when:
+        - (item.type == 'non_openssl_build' and not (pqc_tls_mariadb_openssl | bool)) or (item.type == 'version_unknown' and pqc_tls_mariadb_version == '') or
+          (item.type == 'no_tls_knob' and pqc_tls_mariadb_version != '' and not (pqc_tls_mariadb_knob | bool))
+      loop_control:
+        label: "{{ item.type }}"
+
+    - name: Stat mariadb drop-in dir candidates
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: "{{ ([pqc_tls_mariadb_dropin_dir] if pqc_tls_mariadb_dropin_dir | default('') | length > 0 else []) + ['/etc/mysql/mariadb.conf.d', '/etc/mysql/conf.d',
+        '/etc/my.cnf.d', '/usr/local/etc/mysql/conf.d', '/usr/local/etc/my.cnf.d', '/usr/pkg/etc/my.cnf.d'] }}"
+      register: pqc_tls_mariadb_dirs
+      changed_when: false
+      check_mode: false
+
+    - name: Resolve mariadb drop-in dir
+      ansible.builtin.set_fact:
+        pqc_tls_mariadb_dir: >-
+          {{ pqc_tls_mariadb_dirs.results
+             | selectattr('stat.exists')
+             | selectattr('stat.isdir')
+             | map(attribute='stat.path') | first | default('') }}
+
+    - name: Audit existing mariadb TLS directives
+      ansible.builtin.shell: "for p in /etc/mysql /etc/my.cnf.d /etc/my.cnf /usr/local/etc/mysql /usr/local/etc/my.cnf /usr/local/etc/my.cnf.d /usr/pkg/etc/my.cnf
+        /usr/pkg/etc/my.cnf.d; do [ -e \"$p\" ] && grep -rnsE '^\\s*#?\\s*(tls_version|require_secure_transport|ssl_cipher|tls_ciphersuites|require_verify)' \"\
+        $p\" /dev/null; done 2>/dev/null; true"
+      register: pqc_tls_mariadb_audit
+      changed_when: false
+      check_mode: false
+
+    - name: Record mariadb require_secure_transport findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mariadb', 'type': 'secure_transport', 'detail': item}] }}"
+      loop: "{{ pqc_tls_mariadb_audit.stdout_lines | default([]) | select('search', 'require_secure_transport') | reject('search', '[0-9]+:\\s*#') | default(['require_secure_transport
+        not set — plaintext connections still accepted (operator choice)'], true) | list }}"
+
+    - name: Record weak mariadb cipher findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mariadb', 'type': 'weak_ciphers', 'detail': item}] }}"
+      loop: "{{ pqc_tls_mariadb_audit.stdout_lines | default([]) | select('search', 'ssl_cipher|tls_ciphersuites') | reject('search', '[0-9]+:\\s*#') | select('search',
+        'RC4|3DES|MD5|aNULL|eNULL|EXPORT|LOW|MEDIUM|ADH|SHA1[^0-9]') | list }}"
+
+    - name: Write mariadb tls_version drop-in
+      ansible.builtin.template:
+        src: mariadb-pqc-tls.cnf.j2
+        dest: "{{ pqc_tls_mariadb_dir }}/{{ pqc_tls_mariadb_dropin_name }}"
+        mode: "0644"
+        backup: true
+      when:
+        - pqc_tls_mariadb_dir != ''
+        - pqc_tls_mariadb_openssl | bool
+        - pqc_tls_mariadb_knob | bool
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload mariadb
+
+    - name: Record mariadb no-dropin-dir finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mariadb', 'type': 'no_dropin_dir', 'detail': 'no conf.d directory found (probed /etc/mysql/*conf.d,
+          /etc/my.cnf.d, /usr/local, /usr/pkg) — set pqc_tls_mariadb_dropin_dir'}] }}"
+      when:
+        - pqc_tls_mariadb_dir == ''
+        - pqc_tls_mariadb_openssl | bool
+        - pqc_tls_mariadb_knob | bool
+
+    - name: Record mariadb group-delegation finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mariadb', 'type': 'no_group_knob', 'detail': 'mariadbd exposes no group/curve directive — RFC 10024
+          groups delegated to openssl.cnf system_default_sect / crypto-policies (openssl.yml)'}] }}"
+      when:
+        - pqc_tls_mariadb_openssl | bool
+        - pqc_tls_mariadb_knob | bool
+
+    - name: Record mariadb configured finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mariadb', 'type': 'configured', 'detail': 'tls_version=' ~ pqc_tls_mariadb_floor ~ ' staged in ' ~
+          pqc_tls_mariadb_dir ~ '/' ~ pqc_tls_mariadb_dropin_name ~ '; restart gated on pqc_tls_restart_services'}] }}"
+      when:
+        - pqc_tls_mariadb_dir != ''
+        - pqc_tls_mariadb_openssl | bool
+        - pqc_tls_mariadb_knob | bool
+        - not (pqc_dry_run | bool)

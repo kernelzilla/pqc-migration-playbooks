@@ -1,8 +1,8 @@
 ---
 galaxy_info:
   role_name: inventory
-  namespace: fluxcapacitor
-  author: flux-capacitor contributors
+  namespace: kernelzilla
+  author: PQC Migration Playbooks contributors
   description: >-
     Read-only cryptographic inventory implementing NSA CSA PP-26-4956
     action 1: enumerate TLS, IPsec, SSH, PKI, code signing, Wi-Fi, and

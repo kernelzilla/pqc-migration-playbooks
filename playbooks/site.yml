@@ -1,5 +1,5 @@
 ---
-# fluxcapacitor.pqc — master conversion pipeline.
+# kernelzilla.pqc — master conversion pipeline.
 # Order: preflight → inventory → policy → tls → ssh → vpn → pki →
 # verify → contain+report. Batch controls per play; --tags selects
 # phases; pqc_dry_run propagates as detect/report mode.
@@ -428,10 +428,10 @@
         dest: "{{ pqc_report_dir_eff }}/conversion-{{ inventory_hostname_short | default(inventory_hostname) }}-{{ ansible_date_time.iso8601_basic_short | default('ts')
           }}.json"
         mode: "0640"
-        content: "{{ {'schema': 'fluxcapacitor.pqc/conversion-report/1', 'mode': 'dry_run' if (pqc_dry_run | default(false) | bool or ansible_check_mode) else 'apply', 'profile':
-          pqc_profile | default('hybrid'), 'host': inventory_hostname, 'generated': ansible_date_time.iso8601 | default(''), 'domains': pqc_domain_blocks | default({}),
-          'cnsa2_ready': pqc_cnsa2_ready | default(false), 'detail_dirs': {'inventory': '/var/lib/pqc-inventory', 'verify': pqc_verify_report_dir | default('/var/lib/pqc-reports/verify'),
-          'contain': pqc_contain_report_dir | default('/var/lib/pqc-reports/containment')}} | to_nice_json }}\n"
+        content: "{{ {'schema': 'kernelzilla.pqc/conversion-report/1', 'mode': 'dry_run' if (pqc_dry_run | default(false) | bool or ansible_check_mode) else 'apply',
+          'profile': pqc_profile | default('hybrid'), 'host': inventory_hostname, 'generated': ansible_date_time.iso8601 | default(''), 'domains': pqc_domain_blocks
+          | default({}), 'cnsa2_ready': pqc_cnsa2_ready | default(false), 'detail_dirs': {'inventory': '/var/lib/pqc-inventory', 'verify': pqc_verify_report_dir |
+          default('/var/lib/pqc-reports/verify'), 'contain': pqc_contain_report_dir | default('/var/lib/pqc-reports/containment')}} | to_nice_json }}\n"
       register: pqc_conv_report
       when: not ansible_check_mode
       tags: [report]
@@ -449,8 +449,8 @@
 
     - name: Register report
       ansible.builtin.set_fact:
-        pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'report': {'status': 'applied', 'mode': 'dry_run' if (pqc_dry_run | default(false) | bool or
-          ansible_check_mode) else 'apply', 'path': pqc_conv_report.dest | default('check-mode — not written')}}) }}"
+        pqc_verify_results: "{{ pqc_verify_results | default({}) | combine({'report': {'status': 'applied', 'mode': 'dry_run' if (pqc_dry_run | default(false) | bool
+          or ansible_check_mode) else 'apply', 'path': pqc_conv_report.dest | default('check-mode — not written')}}) }}"
       tags: [report]
 
     - name: Summary line

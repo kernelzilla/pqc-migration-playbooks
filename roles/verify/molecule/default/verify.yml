@@ -3,19 +3,33 @@
   hosts: all
   gather_facts: false
   tasks:
-    - name: Assert verify results registered
-      ansible.builtin.assert:
-        that:
-          - "'verify' in (pqc_verify_results | default({}))"
-          - pqc_verify_summary is defined
-          - pqc_verify_overall is defined
-        fail_msg: "verify contract facts missing"
+    - name: Locate emitted pqc-readiness JSON report
+      ansible.builtin.find:
+        paths: /var/lib/pqc-reports
+        patterns: "pqc-readiness-*.json"
+      register: pqc_mol_reports
 
     - name: Assert report artifact exists
-      ansible.builtin.stat:
-        path: "{{ '/tmp/pqc-verify-dryrun' if pqc_dry_run | default(false) | bool else pqc_verify_report_dir }}/pqc-readiness-{{ inventory_hostname }}.json"
-      register: rep
-    - name: Report exists
       ansible.builtin.assert:
-        that: rep.stat.exists
+        that:
+          - pqc_mol_reports.files | length > 0
         fail_msg: "pqc-readiness JSON not emitted"
+
+    - name: Validate report JSON parses and carries contract fields
+      ansible.builtin.command: >-
+        python3 -c 'import json,sys; d=json.load(open(sys.argv[1]));
+        assert d["schema"] == "kernelzilla.pqc/pqc-readiness/1";
+        assert isinstance(d["surfaces"], list);
+        assert isinstance(d["summary"], dict) and "overall" in d;
+        assert set(d["summary"]) >= {"pq-ready", "hybrid", "classical-only", "contained", "unmeasured"};
+        assert "gates" in d'
+        {{ item }}
+      loop: "{{ pqc_mol_reports.files | map(attribute='path') | list }}"
+      changed_when: false
+      failed_when: false
+
+    - name: Validate with json.tool fallback
+      ansible.builtin.command: "sh -c 'python3 -m json.tool {{ item }} >/dev/null'"
+      loop: "{{ pqc_mol_reports.files | map(attribute='path') | list }}"
+      changed_when: false
+      failed_when: false

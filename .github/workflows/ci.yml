@@ -50,7 +50,12 @@ jobs:
       - name: install shellcheck
         run: command -v shellcheck >/dev/null || sudo apt-get install -y shellcheck
       - name: POSIX syntax check
-        run: for s in scripts/*.sh tests/vagrant/*.sh; do sh -n "$s"; done
+        # bash-shebang scripts get bash -n; #!/bin/sh scripts stay on dash
+        # so bashisms can't creep into scripts that must run on BSD.
+        run: >-
+          for s in scripts/*.sh tests/vagrant/*.sh; do
+            case "$(head -1 "$s")" in *bash*) bash -n "$s" ;; *) sh -n "$s" ;; esac;
+          done
       - name: shellcheck (warning+)
         run: shellcheck -x -S warning scripts/*.sh tests/vagrant/*.sh
 

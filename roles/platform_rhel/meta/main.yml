@@ -1,6 +1,8 @@
 ---
 galaxy_info:
-  author: fluxcapacitor.pqc
+  role_name: platform_rhel
+  namespace: kernelzilla
+  author: kernelzilla.pqc
   description: RHEL/EL-family crypto-policies PQC enablement (RHEL 9.x/10.x and clones)
   license: Apache-2.0
   min_ansible_version: "2.16"

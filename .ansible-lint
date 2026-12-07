@@ -1,14 +1,14 @@
 ---
-# fluxcapacitor.pqc lint config — repo convention is the pqc_ var prefix.
+# kernelzilla.pqc lint config — repo convention is the pqc_ var prefix.
 profile: basic
 exclude_paths:
   - .venv/
   - molecule/
   - reports/
-  - collections/ansible_collections/fluxcapacitor/pqc/roles/
+  - collections/ansible_collections/kernelzilla/pqc/roles/
 var_naming_pattern: "^pqc"
 skip_list:
-  - var-naming         # repo convention is pqc_ prefix (AGENTS.md), not role-name prefix
+  - var-naming # repo convention is pqc_ prefix (AGENTS.md), not role-name prefix
   - name[missing] # tasks inside loops/probes are self-describing
   - ignore-errors # probe tasks use failed_when: false patterns intentionally
   - risky-shell-pipe # read-only probes guarded with || true and failed_when: false

@@ -1,0 +1,228 @@
+---
+# Squid: TLS version floor on https_port listeners and on outgoing
+# connections. Squid >=4 understands tls-min-version= / min-version=
+# (they replaced the old sslversion= / sslproxy_* knobs, which Squid 4+
+# rejects at parse time); Squid 3.x has no TLS 1.3 option — finding only.
+# ssl_bump interception is a security-policy decision: audit + finding,
+# never enabled by this role. KEX groups ride on system openssl.cnf
+# Groups (openssl.yml) — Squid has no per-port group directive.
+
+- name: Stat squid.conf candidate paths
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: >-
+    {{ ([pqc_tls_squid_conf | default('')] | reject('equalto', '') | list)
+       + ['/etc/squid/squid.conf', '/etc/squid3/squid.conf',
+          '/usr/local/etc/squid/squid.conf', '/usr/pkg/etc/squid/squid.conf'] }}
+  register: pqc_tls_squid_stat
+  changed_when: false
+  check_mode: false
+
+- name: Resolve squid.conf path
+  ansible.builtin.set_fact:
+    pqc_tls_squid_cfg_path: >-
+      {{ pqc_tls_squid_stat.results
+         | selectattr('stat.exists')
+         | map(attribute='stat.path') | first | default('') }}
+
+- name: Parse squid major version
+  ansible.builtin.set_fact:
+    pqc_tls_squid_major: >-
+      {{ (pqc_tls_capable.squid.build_info | default('')
+          | regex_search('Version\s+([0-9]+)', '\1') | default([], true)
+          | first | default('0'))
+         | int }}
+    pqc_tls_squid_minver: >-
+      {{ '1.2' if pqc_tls_allow_tls12 | bool else '1.3' }}
+
+- name: Skip Squid writes when no PQC-capable TLS path exists
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'squid', 'type': 'capability', 'action': 'skip', 'detail': 'capability=' ~ (pqc_tls_capable.squid.capability
+      | default('skip')) ~ ' — no OpenSSL-managed TLS path for PQC groups'}] }}"
+  when: pqc_tls_capable.squid.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Fail on incapable Squid under strict mode
+  ansible.builtin.fail:
+    msg: >-
+      pqc_strict: squid capability={{ pqc_tls_capable.squid.capability | default('skip') }}
+      — cannot enforce PQC TLS policy.
+  when:
+    - pqc_strict | bool
+    - pqc_tls_capable.squid.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Audit Squid TLS config
+  when: pqc_tls_squid_cfg_path != ''
+  block:
+    - name: Find https_port listeners
+      ansible.builtin.shell: "grep -nE '^\\s*https_port' {{ pqc_tls_squid_cfg_path | quote }} || true"
+      register: pqc_tls_squid_https_ports
+      changed_when: false
+      check_mode: false
+
+    - name: Find legacy/obsolete TLS tokens
+      ansible.builtin.shell: "grep -nE 'sslversion=|NO_SSLv2|^\\s*sslproxy_(options|version|cipher|cafile|capath|flags|client_certificate|client_key)' {{ pqc_tls_squid_cfg_path
+        | quote }} || true"
+      register: pqc_tls_squid_legacy
+      changed_when: false
+      check_mode: false
+
+    - name: Find tls_outgoing_options lines
+      ansible.builtin.shell: "grep -nE '^\\s*tls_outgoing_options' {{ pqc_tls_squid_cfg_path | quote }} || true"
+      register: pqc_tls_squid_outgoing
+      changed_when: false
+      check_mode: false
+
+    - name: Find ssl_bump / ssl-bump directives
+      ansible.builtin.shell: "grep -nE '^\\s*ssl_bump|ssl-bump' {{ pqc_tls_squid_cfg_path | quote }} || true"
+      register: pqc_tls_squid_bump
+      changed_when: false
+      check_mode: false
+
+    - name: Find client-cert verification without tls-default-ca
+      ansible.builtin.shell: "grep -nE '^\\s*https_port.*(clientca=|verify=|cafile=|capath=)' {{ pqc_tls_squid_cfg_path | quote }} | grep -v 'tls-default-ca' || true"
+      register: pqc_tls_squid_clientca
+      changed_when: false
+      check_mode: false
+
+    - name: Find weakened CA verification on outgoing connections
+      ansible.builtin.shell: "grep -nE 'flags=.*NO_DEFAULT_CA|default-ca=off' {{ pqc_tls_squid_cfg_path | quote }} || true"
+      register: pqc_tls_squid_no_ca
+      changed_when: false
+      check_mode: false
+
+    - name: Record legacy-token findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'squid', 'type': 'legacy_option', 'action': 'remove', 'detail': item}] }}"
+      loop: "{{ pqc_tls_squid_legacy.stdout_lines | default([]) }}"
+
+    - name: Record ssl_bump finding (interception is a policy decision)
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'squid', 'type': 'ssl_bump', 'action': 'audit', 'detail': item ~ ' — TLS interception (ssl_bump) is
+          an operator security-policy decision; not enabled or modified by this role'}] }}"
+      loop: "{{ pqc_tls_bump.stdout_lines | default([]) }}"
+
+    - name: Record client-CA verification findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'squid', 'type': 'client_ca', 'action': 'note', 'detail': item ~ ' — Squid >=4 does not use system Trusted
+          CAs for client-cert verification unless tls-default-ca is set'}] }}"
+      loop: "{{ pqc_tls_squid_clientca.stdout_lines | default([]) }}"
+
+    - name: Record weakened CA verification findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'squid', 'type': 'weak_ca_verification', 'action': 'note', 'detail': item ~ ' — peer certificate verification
+          against system CAs is disabled'}] }}"
+      loop: "{{ pqc_tls_squid_no_ca.stdout_lines | default([]) }}"
+
+- name: Record missing-config finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'squid', 'type': 'config', 'action': 'skip', 'detail': 'no squid.conf found at standard paths'}] }}"
+  when: pqc_tls_squid_cfg_path == ''
+
+- name: Apply Squid TLS 1.3 floor
+  when:
+    - pqc_tls_squid_cfg_path != ''
+    - pqc_tls_capable.squid.capability | default('skip') not in ['skip', 'runtime_floor']
+  block:
+    - name: Warn that Squid <4 cannot express a TLS 1.3 floor
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'squid', 'type': 'min_version', 'action': 'skip', 'detail': 'squid ' ~ pqc_tls_squid_major ~ '.x predates
+          tls-min-version=/tls_outgoing_options (Squid >=4) — upgrade Squid for a TLS 1.3 floor'}] }}"
+      when: pqc_tls_squid_major | int < 4
+
+    - name: Replace NO_SSLv2 tokens rejected by Squid >=4
+      ansible.builtin.replace:
+        path: "{{ pqc_tls_squid_cfg_path }}"
+        regexp: "\\bNO_SSLv2\\b"
+        replace: "NO_SSLv3"
+        backup: true
+      when:
+        - pqc_tls_squid_major | int >= 4
+        - pqc_tls_squid_legacy.stdout | default('') is search('NO_SSLv2')
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload squid
+
+    - name: Comment out obsolete sslproxy_* directives on Squid >=4
+      ansible.builtin.replace:
+        path: "{{ pqc_tls_squid_cfg_path }}"
+        regexp: "^(\\s*)(sslproxy_(options|version|cipher|cafile|capath|flags|client_certificate|client_key)\\s.*)$"
+        replace: "\\1# pqc: obsolete in Squid >=4 — use tls_outgoing_options\\n\\1# \\2"
+        backup: true
+      when:
+        - pqc_tls_squid_major | int >= 4
+        - pqc_tls_squid_legacy.stdout | default('') is search('sslproxy_')
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload squid
+
+    - name: Rewrite sslversion= tokens to tls-min-version (Squid >=4)
+      ansible.builtin.replace:
+        path: "{{ pqc_tls_squid_cfg_path }}"
+        regexp: "\\bsslversion=\\S+"
+        replace: "tls-min-version={{ pqc_tls_squid_minver }}"
+        backup: true
+      when:
+        - pqc_tls_squid_major | int >= 4
+        - pqc_tls_squid_legacy.stdout | default('') is search('sslversion=')
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload squid
+
+    - name: Normalize tls-min-version on https_port lines (Squid >=4)
+      ansible.builtin.replace:
+        path: "{{ pqc_tls_squid_cfg_path }}"
+        regexp: "^(\\s*https_port\\b[^#]*)\\btls-min-version=[0-9.]+"
+        replace: "\\1tls-min-version={{ pqc_tls_squid_minver }}"
+        backup: true
+      when:
+        - pqc_tls_squid_major | int >= 4
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload squid
+
+    - name: Append tls-min-version to https_port lines lacking it (Squid >=4)
+      ansible.builtin.replace:
+        path: "{{ pqc_tls_squid_cfg_path }}"
+        regexp: "^(?!.*(?:tls-min-version|sslversion)=)(\\s*https_port\\b[^#\\n]*?)(\\s*(?:#.*)?)$"
+        replace: "\\1 tls-min-version={{ pqc_tls_squid_minver }}\\2"
+        backup: true
+      when:
+        - pqc_tls_squid_major | int >= 4
+        - pqc_tls_squid_https_ports.stdout | default('') | length > 0
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload squid
+
+    - name: Normalize min-version on existing tls_outgoing_options lines
+      ansible.builtin.replace:
+        path: "{{ pqc_tls_squid_cfg_path }}"
+        regexp: "^(\\s*tls_outgoing_options\\b[^#]*)\\bmin-version=[0-9.]+"
+        replace: "\\1min-version={{ pqc_tls_squid_minver }}"
+        backup: true
+      when:
+        - pqc_tls_squid_major | int >= 4
+        - pqc_tls_squid_outgoing.stdout | default('') is search('min-version=')
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload squid
+
+    - name: Append min-version to tls_outgoing_options lines lacking it
+      ansible.builtin.replace:
+        path: "{{ pqc_tls_squid_cfg_path }}"
+        regexp: "^(?!.*min-version=)(\\s*tls_outgoing_options\\b[^#\\n]*?)(\\s*(?:#.*)?)$"
+        replace: "\\1 min-version={{ pqc_tls_squid_minver }}\\2"
+        backup: true
+      when:
+        - pqc_tls_squid_major | int >= 4
+        - pqc_tls_squid_outgoing.stdout | default('') | length > 0
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload squid
+
+    - name: Add tls_outgoing_options floor when absent entirely
+      ansible.builtin.blockinfile:
+        path: "{{ pqc_tls_squid_cfg_path }}"
+        marker: "# {mark} ANSIBLE MANAGED pqc tls_outgoing_options"
+        backup: true
+        block: |
+          # TLS floor for outgoing connections (origin servers, ICAP,
+          # cache_peer). Squid >=4; sslproxy_* replaced by this directive.
+          tls_outgoing_options min-version={{ pqc_tls_squid_minver }}
+      when:
+        - pqc_tls_squid_major | int >= 4
+        - pqc_tls_squid_outgoing.stdout | default('') | length == 0
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload squid

@@ -79,7 +79,7 @@
 - name: Remove a stale pqc Include when sshd lacks Include support
   ansible.builtin.lineinfile:
     path: "{{ pqc_ssh_main_cfg }}"
-    regexp: '^\s*Include\s+{{ pqc_ssh_sshd_dropin | dirname | regex_escape }}/\*\.conf\s*$'
+    regexp: "^\\s*Include\\s+{{ pqc_ssh_sshd_dropin | dirname | regex_escape }}/\\*\\.conf\\s*$"
     state: absent
     backup: true
   when:
@@ -180,7 +180,7 @@
         marker: "# {mark} ANSIBLE MANAGED pqc kex"
         backup: true
         block: |
-          # Managed by fluxcapacitor.pqc — hybrid PQ KEX preference.
+          # Managed by kernelzilla.pqc — hybrid PQ KEX preference.
           # No Include keyword on this sshd fork; managed block lives
           # inline. First-obtained-value-wins, so stale earlier
           # KexAlgorithms pins would still take precedence — audit
@@ -199,7 +199,7 @@
         msg: >-
           WARNING: pqc_ssh_composite_sigs requires OpenSSH >=10.6;
           this host has {{ pqc_ssh_version }}. Skipping.
-      when: pqc_ssh_version is version('10.6', '<')
+      when: pqc_ssh_version | default('0', true) is version('10.6', '<')
 
     - name: Add ssh-mldsa44-ed25519 additively to drop-in
       ansible.builtin.blockinfile:
@@ -213,7 +213,7 @@
           HostKeyAlgorithms ssh-mldsa44-ed25519,ecdsa-sha2-nistp384,rsa-sha2-512,rsa-sha2-256
           PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519,ecdsa-sha2-nistp384,rsa-sha2-512,rsa-sha2-256
       when:
-        - pqc_ssh_version is version('10.6', '>=')
+        - pqc_ssh_version | default('0', true) is version('10.6', '>=')
         - pqc_ssh_tier not in ['legacy', 'unknown']
         - not (pqc_dry_run | bool)
       notify: Validate sshd config
@@ -260,6 +260,6 @@
           HostKeyAlgorithms {{ 'ssh-mldsa44-ed25519,' if pqc_ssh_composite_sigs | bool else '' }}ecdsa-sha2-nistp384,rsa-sha2-512,rsa-sha2-256
           PubkeyAcceptedAlgorithms {{ 'ssh-mldsa44-ed25519,' if pqc_ssh_composite_sigs | bool else '' }}ecdsa-sha2-nistp384,rsa-sha2-512,rsa-sha2-256
       when:
-        - (pqc_ssh_composite_sigs | bool and pqc_ssh_version is version('10.6', '>=')) or pqc_ssh_capable.mlkem | bool
+        - (pqc_ssh_composite_sigs | bool and pqc_ssh_version | default('0', true) is version('10.6', '>=')) or pqc_ssh_capable.mlkem | bool
         - not (pqc_dry_run | bool)
       notify: Validate sshd config

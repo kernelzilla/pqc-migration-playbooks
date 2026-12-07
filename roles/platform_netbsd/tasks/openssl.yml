@@ -27,7 +27,7 @@
 - name: "11.x: optional explicit Groups pin"
   ansible.builtin.blockinfile:
     path: /etc/openssl/openssl.cnf
-    marker: "# {mark} fluxcapacitor.pqc tls-groups"
+    marker: "# {mark} kernelzilla.pqc tls-groups"
     block: |
       [openssl_init]
       ssl_conf = ssl_sect
@@ -77,7 +77,7 @@
 - name: "10.x: provider stanza in base cnf (builtin-linked daemons)"
   ansible.builtin.blockinfile:
     path: /etc/openssl/openssl.cnf
-    marker: "# {mark} fluxcapacitor.pqc oqsprovider"
+    marker: "# {mark} kernelzilla.pqc oqsprovider"
     block: "{{ lookup('template', 'openssl-cnf-providers.cnf.j2') }}"
     backup: true
     create: true
@@ -95,7 +95,7 @@
 - name: "10.x: provider stanza in pkgsrc cnf (pkgsrc-linked daemons)"
   ansible.builtin.blockinfile:
     path: /usr/pkg/etc/openssl/openssl.cnf
-    marker: "# {mark} fluxcapacitor.pqc oqsprovider"
+    marker: "# {mark} kernelzilla.pqc oqsprovider"
     block: "{{ lookup('template', 'openssl-cnf-providers.cnf.j2') }}"
     backup: true
     create: true

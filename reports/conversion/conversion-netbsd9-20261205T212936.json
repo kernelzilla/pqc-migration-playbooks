@@ -1622,5 +1622,5 @@
     "host": "netbsd9",
     "mode": "apply",
     "profile": "hybrid",
-    "schema": "fluxcapacitor.pqc/conversion-report/1"
+    "schema": "kernelzilla.pqc/conversion-report/1"
 }

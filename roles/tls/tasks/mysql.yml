@@ -1,0 +1,156 @@
+---
+# MySQL: tls_version floor in a [mysqld] conf.d drop-in. mysqld has NO
+# group/curve directive — RFC 10024 hybrid groups ride on openssl.cnf
+# system_default_sect / crypto-policies (openssl.yml).
+# require_secure_transport stays the operator's call — audited, never
+# written. TLS 1.3 needs MySQL >=8.0.16 against OpenSSL 1.1.1+; 5.7
+# gets the TLSv1.2 CNSA floor instead. Non-OpenSSL builds (yaSSL/
+# wolfSSL) get findings only — the tls_version floor may be valid but
+# no OpenSSL group path exists.
+
+- name: Gate mysql on TLS capability
+  ansible.builtin.debug:
+    msg: >-
+      mysql skipped: capability '{{
+      pqc_tls_capable.mysql.capability | default('skip') }}'
+      or pqc_tls_mysql_enabled=false.
+  when:
+    - pqc_tls_capable.mysql.capability | default('skip') in ['skip', 'runtime_floor'] or not (pqc_tls_mysql_enabled | bool)
+
+- name: Record mysql capability-skip finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mysql', 'type': 'capability_skip', 'detail': 'capability=' ~ (pqc_tls_capable.mysql.capability | default('skip'))
+      ~ ' — no OpenSSL PQ path; no config written'}] }}"
+  when: pqc_tls_capable.mysql.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Record mysql operator-disable finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mysql', 'type': 'disabled', 'detail': 'pqc_tls_mysql_enabled=false — surface skipped by operator'}] }}"
+  when: not (pqc_tls_mysql_enabled | bool)
+
+- name: Configure mysql TLS floor
+  when:
+    - pqc_tls_mysql_enabled | bool
+    - pqc_tls_capable.mysql.capability | default('skip') not in ['skip', 'runtime_floor']
+  block:
+    - name: Resolve mysqld version and OpenSSL linkage
+      ansible.builtin.set_fact:
+        pqc_tls_mysql_version: >-
+          {{ (pqc_tls_capable.mysql.build_info | default('')
+              | regex_search('[0-9]+\.[0-9]+\.[0-9]+') | default('', true)) }}
+        pqc_tls_mysql_openssl: >-
+          {{ 'libssl' in (pqc_tls_capable.mysql.linked_libs | default('')) }}
+
+    - name: Resolve mysql TLS floor eligibility
+      ansible.builtin.set_fact:
+        pqc_tls_mysql_tls13: >-
+          {{ pqc_tls_mysql_version != '' and pqc_tls_mysql_version is version('8.0.16', '>=') }}
+        pqc_tls_mysql_knob: >-
+          {{ pqc_tls_mysql_version != '' and pqc_tls_mysql_version is version('5.7.10', '>=') }}
+
+    - name: Resolve mysql TLS floor value
+      ansible.builtin.set_fact:
+        pqc_tls_mysql_floor: >-
+          {{ ('TLSv1.2,TLSv1.3' if pqc_tls_allow_tls12 | bool else 'TLSv1.3')
+             if pqc_tls_mysql_tls13 | bool else 'TLSv1.2' }}
+
+    - name: Record mysql version/linkage findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [item] }}"
+      loop:
+        - surface: mysql
+          type: non_openssl_build
+          detail: "mysqld not linked against libssl (yaSSL/wolfSSL/GnuTLS build) — no openssl.cnf group path; no config written"
+        - surface: mysql
+          type: version_unknown
+          detail: "could not parse mysqld version from build_info — tls_version floor not written"
+        - surface: mysql
+          type: no_tls_knob
+          detail: "mysqld <5.7.10 has no tls_version option — TLS floor cannot be written"
+        - surface: mysql
+          type: tls13_unsupported
+          detail: "mysqld {{ pqc_tls_mysql_version }} <8.0.16 lacks TLS 1.3 — staged TLSv1.2 CNSA floor instead"
+      when:
+        - (item.type == 'non_openssl_build' and not (pqc_tls_mysql_openssl | bool)) or (item.type == 'version_unknown' and pqc_tls_mysql_version == '') or
+          (item.type == 'no_tls_knob' and pqc_tls_mysql_version != '' and not (pqc_tls_mysql_knob | bool)) or (item.type == 'tls13_unsupported' and
+          pqc_tls_mysql_knob | bool and not (pqc_tls_mysql_tls13 | bool))
+      loop_control:
+        label: "{{ item.type }}"
+
+    - name: Stat mysql drop-in dir candidates
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: "{{ ([pqc_tls_mysql_dropin_dir] if pqc_tls_mysql_dropin_dir | default('') | length > 0 else []) + ['/etc/mysql/mysql.conf.d', '/etc/mysql/conf.d', '/etc/my.cnf.d',
+        '/usr/local/etc/mysql/conf.d', '/usr/local/etc/my.cnf.d', '/usr/pkg/etc/my.cnf.d'] }}"
+      register: pqc_tls_mysql_dirs
+      changed_when: false
+      check_mode: false
+
+    - name: Resolve mysql drop-in dir
+      ansible.builtin.set_fact:
+        pqc_tls_mysql_dir: >-
+          {{ pqc_tls_mysql_dirs.results
+             | selectattr('stat.exists')
+             | selectattr('stat.isdir')
+             | map(attribute='stat.path') | first | default('') }}
+
+    - name: Audit existing mysql TLS directives
+      ansible.builtin.shell: "for p in /etc/mysql /etc/my.cnf.d /etc/my.cnf /usr/local/etc/mysql /usr/local/etc/my.cnf /usr/local/etc/my.cnf.d /usr/pkg/etc/my.cnf
+        /usr/pkg/etc/my.cnf.d; do [ -e \"$p\" ] && grep -rnsE '^\\s*#?\\s*(tls_version|require_secure_transport|ssl_cipher|tls_ciphersuites|require_verify)' \"\
+        $p\" /dev/null; done 2>/dev/null; true"
+      register: pqc_tls_mysql_audit
+      changed_when: false
+      check_mode: false
+
+    - name: Record require_secure_transport findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mysql', 'type': 'secure_transport', 'detail': item | default('require_secure_transport not set — plaintext
+          connections still accepted (operator choice)')}] }}"
+      loop: "{{ pqc_tls_mysql_audit.stdout_lines | default([]) | select('search', 'require_secure_transport') | reject('search', '[0-9]+:\\s*#') | default(['require_secure_transport
+        not set — plaintext connections still accepted (operator choice)'], true) | list }}"
+
+    - name: Record weak mysql cipher findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mysql', 'type': 'weak_ciphers', 'detail': item}] }}"
+      loop: "{{ pqc_tls_mysql_audit.stdout_lines | default([]) | select('search', 'ssl_cipher|tls_ciphersuites') | reject('search', '[0-9]+:\\s*#') | select('search',
+        'RC4|3DES|MD5|aNULL|eNULL|EXPORT|LOW|MEDIUM|ADH|SHA1[^0-9]') | list }}"
+
+    - name: Write tls_version drop-in
+      ansible.builtin.template:
+        src: mysql-pqc-tls.cnf.j2
+        dest: "{{ pqc_tls_mysql_dir }}/{{ pqc_tls_mysql_dropin_name }}"
+        mode: "0644"
+        backup: true
+      when:
+        - pqc_tls_mysql_dir != ''
+        - pqc_tls_mysql_openssl | bool
+        - pqc_tls_mysql_knob | bool
+        - not (pqc_dry_run | bool)
+      notify: Validate and reload mysql
+
+    - name: Record mysql no-dropin-dir finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mysql', 'type': 'no_dropin_dir', 'detail': 'no conf.d directory found (probed /etc/mysql/*conf.d, /etc/my.cnf.d,
+          /usr/local, /usr/pkg) — set pqc_tls_mysql_dropin_dir'}] }}"
+      when:
+        - pqc_tls_mysql_dir == ''
+        - pqc_tls_mysql_openssl | bool
+        - pqc_tls_mysql_knob | bool
+
+    - name: Record mysql group-delegation finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mysql', 'type': 'no_group_knob', 'detail': 'mysqld exposes no group/curve directive — RFC 10024 groups
+          delegated to openssl.cnf system_default_sect / crypto-policies (openssl.yml)'}] }}"
+      when:
+        - pqc_tls_mysql_openssl | bool
+        - pqc_tls_mysql_knob | bool
+
+    - name: Record mysql configured finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'mysql', 'type': 'configured', 'detail': 'tls_version=' ~ pqc_tls_mysql_floor ~ ' staged in ' ~ pqc_tls_mysql_dir
+          ~ '/' ~ pqc_tls_mysql_dropin_name ~ '; restart gated on pqc_tls_restart_services'}] }}"
+      when:
+        - pqc_tls_mysql_dir != ''
+        - pqc_tls_mysql_openssl | bool
+        - pqc_tls_mysql_knob | bool
+        - not (pqc_dry_run | bool)

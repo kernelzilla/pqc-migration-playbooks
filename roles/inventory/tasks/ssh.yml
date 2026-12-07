@@ -55,11 +55,11 @@
   ansible.builtin.set_fact:
     pqc_inventory_findings: "{{ pqc_inventory_findings + [{'domain': 'ssh', 'component': 'sshd-effective-config', 'version': pqc_inv_openssh_version | default(''),
       'status': 'detected' if pqc_inv_sshd_T | length > 0 else 'not_detected', 'classification': 'hybrid_capable' if (pqc_inv_sshd_T | select('search', 'kexalgorithms')
-      | join(' ') | regex_search('mlkem768x25519-sha256|sntrup')) else 'classical_only', 'rationale': 'Effective sshd KEX preference from sshd -T',
-      'flags': {'internet_facing': pqc_inv_sshd_listens_public | default(true), 'long_lived': true, 'mission_critical': pqc_inv_sshd_listens_public | default(true)},
-      'details': {'kexalgorithms': (pqc_inv_sshd_T | select('search', '^kexalgorithms') | first | default('')) | regex_replace('^kexalgorithms\\s+', ''), 'hostkeyalgorithms':
-      (pqc_inv_sshd_T | select('search', '^hostkeyalgorithms') | first | default('')) | regex_replace('^hostkeyalgorithms\\s+', ''), 'pubkeyacceptedalgorithms': (pqc_inv_sshd_T
-      | select('search', '^pubkeyacceptedalgorithms') | first | default('')) | regex_replace('^pubkeyacceptedalgorithms\\s+', ''), 'ciphers': (pqc_inv_sshd_T | select('search',
+      | join(' ') | regex_search('mlkem768x25519-sha256|sntrup')) else 'classical_only', 'rationale': 'Effective sshd KEX preference from sshd -T', 'flags': {'internet_facing':
+      pqc_inv_sshd_listens_public | default(true), 'long_lived': true, 'mission_critical': pqc_inv_sshd_listens_public | default(true)}, 'details': {'kexalgorithms':
+      (pqc_inv_sshd_T | select('search', '^kexalgorithms') | first | default('')) | regex_replace('^kexalgorithms\\s+', ''), 'hostkeyalgorithms': (pqc_inv_sshd_T
+      | select('search', '^hostkeyalgorithms') | first | default('')) | regex_replace('^hostkeyalgorithms\\s+', ''), 'pubkeyacceptedalgorithms': (pqc_inv_sshd_T |
+      select('search', '^pubkeyacceptedalgorithms') | first | default('')) | regex_replace('^pubkeyacceptedalgorithms\\s+', ''), 'ciphers': (pqc_inv_sshd_T | select('search',
       '^ciphers') | first | default('')) | regex_replace('^ciphers\\s+', ''), 'macs': (pqc_inv_sshd_T | select('search', '^macs') | first | default('')) | regex_replace('^macs\\\
       s+', ''), 'hostkey_files': pqc_inv_hostkey_files, 'supported_kex': pqc_inv_ssh_q_kex}}] }}"
 

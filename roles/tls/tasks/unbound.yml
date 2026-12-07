@@ -1,0 +1,160 @@
+---
+# Unbound DoT: unbound.conf has NO tls-min-version/ssl-min-version
+# knob — the protocol floor is `tls-protocols: "TLSv1.3"` (server:
+# clause), introduced in unbound 1.25.0. Older releases expose no
+# version selector: audit + findings only (never guess directives —
+# unbound-checkconf rejects unknown keywords). DoT service enablement
+# (tls-service-key/pem) is an operator choice → finding. KEX groups
+# ride on system openssl.cnf Groups — unbound has no group directive.
+
+- name: Stat unbound.conf candidate paths
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: >-
+    {{ ([pqc_tls_unbound_conf | default('')] | reject('equalto', '') | list)
+       + ['/etc/unbound/unbound.conf', '/usr/local/etc/unbound/unbound.conf',
+          '/usr/pkg/etc/unbound/unbound.conf'] }}
+  register: pqc_tls_unbound_stat
+  changed_when: false
+  check_mode: false
+
+- name: Resolve unbound.conf path
+  ansible.builtin.set_fact:
+    pqc_tls_unbound_cfg_path: >-
+      {{ pqc_tls_unbound_stat.results
+         | selectattr('stat.exists')
+         | map(attribute='stat.path') | first | default('') }}
+
+- name: Parse unbound version
+  ansible.builtin.set_fact:
+    pqc_tls_unbound_version: >-
+      {{ (pqc_tls_capable.unbound.build_info | default('')
+          | regex_search('Version\s+([0-9]+\.[0-9]+(\.[0-9]+)?)', '\1')
+          | default([], true) | first | default(''))
+         | default('', true) }}
+    pqc_tls_unbound_protocols: >-
+      {{ '"TLSv1.2 TLSv1.3"' if pqc_tls_allow_tls12 | bool else '"TLSv1.3"' }}
+
+- name: Skip unbound writes when no PQC-capable TLS path exists
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'unbound', 'type': 'capability', 'action': 'skip', 'detail': 'capability=' ~ (pqc_tls_capable.unbound.capability
+      | default('skip')) ~ ' — no OpenSSL-managed TLS path for PQC groups'}] }}"
+  when: pqc_tls_capable.unbound.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Fail on incapable unbound under strict mode
+  ansible.builtin.fail:
+    msg: >-
+      pqc_strict: unbound capability={{ pqc_tls_capable.unbound.capability | default('skip') }}
+      — cannot enforce PQC TLS policy.
+  when:
+    - pqc_strict | bool
+    - pqc_tls_capable.unbound.capability | default('skip') in ['skip', 'runtime_floor']
+
+- name: Record missing-config finding
+  ansible.builtin.set_fact:
+    pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'unbound', 'type': 'config', 'action': 'skip', 'detail': 'no unbound.conf found at standard paths'}] }}"
+  when: pqc_tls_unbound_cfg_path == ''
+
+- name: Audit unbound TLS directives
+  when: pqc_tls_unbound_cfg_path != ''
+  block:
+    - name: Grep DoT/SSL-related directives
+      ansible.builtin.shell: "grep -nE '^\\s*#?\\s*(server:|tls-service-key|tls-service-pem|tls-port|ssl-port|tls-additional-port|tls-upstream|ssl-upstream|forward-tls-upstream|stub-tls-upstream|tls-cert-bundle|tls-protocols|ssl-service-key|ssl-service-pem)'
+        {{ pqc_tls_unbound_cfg_path | quote }} || true"
+      register: pqc_tls_unbound_audit
+      changed_when: false
+      check_mode: false
+
+    - name: "Check server: clause presence"
+      ansible.builtin.shell: "grep -nE '^\\s*server:' {{ pqc_tls_unbound_cfg_path | quote }} || true"
+      register: pqc_tls_unbound_server
+      changed_when: false
+      check_mode: false
+
+    - name: Record DoT-service findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'unbound', 'type': 'dot_service', 'action': 'note', 'detail': item}] }}"
+      loop: "{{ pqc_tls_unbound_audit.stdout_lines | default([]) | select('search', 'tls-service-(key|pem)|tls-port|ssl-port|tls-additional-port') | list }}"
+
+    - name: Record DoT-absent finding (enabling is operator choice)
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'unbound', 'type': 'dot_service', 'action': 'skip', 'detail': 'no tls-service-key/tls-service-pem configured
+          — DNS-over-TLS service is disabled; enabling it requires site cert paths this role must not guess'}] }}"
+      when: pqc_tls_unbound_audit.stdout | default('') is not search('tls-service-key')
+
+    - name: Record deprecated ssl_* alias findings
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'unbound', 'type': 'legacy_option', 'action': 'note', 'detail': item ~ ' — deprecated ssl_* alias; prefer
+          the tls-* spelling'}] }}"
+      loop: "{{ pqc_tls_unbound_audit.stdout_lines | default([]) | select('search', 'ssl-(port|service-key|service-pem|upstream)') | list }}"
+
+    - name: Record unauthenticated-upstream finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'unbound', 'type': 'weak_ca_verification', 'action': 'note', 'detail': 'tls-upstream/forward-tls-upstream
+          in use without tls-cert-bundle — upstream TLS connections cannot be authenticated'}] }}"
+      when:
+        - pqc_tls_unbound_audit.stdout | default('') is search('(tls-upstream|forward-tls-upstream|stub-tls-upstream)\s*:\s*yes')
+        - pqc_tls_unbound_audit.stdout | default('') is not search('tls-cert-bundle\s*:\s*\S')
+
+    - name: Record no-protocol-knob finding for unbound <1.25.0
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'unbound', 'type': 'min_version', 'action': 'skip', 'detail': 'unbound ' ~ pqc_tls_unbound_version ~
+          ' predates tls-protocols (1.25.0) — no config-level TLS version floor exists; rely on OpenSSL MinProtocol via openssl.cnf'}] }}"
+      when:
+        - pqc_tls_unbound_version | length > 0
+        - pqc_tls_unbound_version is version('1.25.0', '<')
+
+    - name: Record unparsed-version finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'unbound', 'type': 'min_version', 'action': 'skip', 'detail': 'unbound version unparsed — skipping tls-protocols
+          write (unbound-checkconf rejects unknown keywords; cannot confirm >=1.25.0)'}] }}"
+      when: pqc_tls_unbound_version | length == 0
+
+- name: Apply tls-protocols floor (unbound >=1.25.0)
+  when:
+    - pqc_tls_unbound_cfg_path != ''
+    - pqc_tls_unbound_version | length > 0
+    - pqc_tls_unbound_version is version('1.25.0', '>=')
+    - pqc_tls_capable.unbound.capability | default('skip') not in ['skip', 'runtime_floor']
+    - not (pqc_dry_run | bool)
+  block:
+    - name: Normalize existing tls-protocols line
+      ansible.builtin.lineinfile:
+        path: "{{ pqc_tls_unbound_cfg_path }}"
+        regexp: "^\\s*tls-protocols\\s*:"
+        line: "    tls-protocols: {{ pqc_tls_unbound_protocols }}"
+        backup: true
+      when: pqc_tls_unbound_audit.stdout | default('') is search('tls-protocols\s*:')
+      notify: Validate and reload unbound
+
+    - name: "Insert tls-protocols into existing server: clause"
+      ansible.builtin.blockinfile:
+        path: "{{ pqc_tls_unbound_cfg_path }}"
+        marker: "    # {mark} ANSIBLE MANAGED pqc tls floor"
+        insertafter: "^\\s*server:"
+        backup: true
+        block: |
+          # TLS protocol floor — unbound >=1.25.0
+              tls-protocols: {{ pqc_tls_unbound_protocols }}
+      when:
+        - pqc_tls_unbound_server.stdout | default('') | length > 0
+        - pqc_tls_unbound_audit.stdout | default('') is not search('tls-protocols\s*:')
+      notify: Validate and reload unbound
+
+    - name: "Add server: clause with tls-protocols when none exists"
+      ansible.builtin.blockinfile:
+        path: "{{ pqc_tls_unbound_cfg_path }}"
+        marker: "# {mark} ANSIBLE MANAGED pqc tls floor"
+        backup: true
+        block: |
+          server:
+              tls-protocols: {{ pqc_tls_unbound_protocols }}
+      when:
+        - pqc_tls_unbound_server.stdout | default('') | length == 0
+        - pqc_tls_unbound_audit.stdout | default('') is not search('tls-protocols\s*:')
+      notify: Validate and reload unbound
+
+    - name: Record floor-applied finding
+      ansible.builtin.set_fact:
+        pqc_tls_findings: "{{ pqc_tls_findings + [{'surface': 'unbound', 'type': 'min_version', 'action': 'set', 'detail': 'tls-protocols: ' ~ pqc_tls_unbound_protocols
+          ~ ' written to ' ~ pqc_tls_unbound_cfg_path}] }}"

@@ -143,7 +143,7 @@
 - name: Record CA evidence
   ansible.builtin.set_fact:
     pqc_pki_findings: "{{ pqc_pki_findings | default([]) + [{ 'type': 'ca_root', 'algorithm': pqc_pki_ca_alg_eff, 'class': pqc_pki_alg_class, 'scope': pqc_pki_scope_marker,
-      'sig_alg_evidence': (pqc_pki_ca_text.stdout | default('')) | regex_search('Signature Algorithm: [^,\\n]+') | default('not-verified'), 'path': pqc_pki_ca_key_dir
+      'sig_alg_evidence': (pqc_pki_ca_text.stdout | default('')) | regex_search('Signature Algorithm: [^,\\n]+') | default('not-verified', true), 'path': pqc_pki_ca_key_dir
       ~ '/ca.pem'}] }}"
   when:
     - pqc_pki_hsm_module | length == 0

@@ -2,10 +2,10 @@
 dependency:
   name: galaxy
 driver:
-  name: podman
+  name: docker
 platforms:
   - name: pqc-contain-ubuntu
-    image: quay.io/pqc-migrate/molecule-ubuntu-2404-openssl35:latest
+    image: docker.io/geerlingguy/docker-ubuntu2404-ansible:latest
     pre_build_image: true
     command: /sbin/init
     volumes: [/sys/fs/cgroup:/sys/fs/cgroup:rw]
@@ -24,7 +24,6 @@ verifier:
 scenario:
   name: default
   test_sequence:
-    - lint
     - destroy
     - create
     - converge

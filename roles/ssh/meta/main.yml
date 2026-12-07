@@ -1,8 +1,8 @@
 ---
 galaxy_info:
   role_name: ssh
-  namespace: fluxcapacitor
-  author: flux-capacitor contributors
+  namespace: kernelzilla
+  author: PQC Migration Playbooks contributors
   description: >-
     Staged OpenSSH post-quantum KEX migration to mlkem768x25519-sha256
     (sntrup761x25519-sha512 floor) — sshd_config.d drop-ins gated on

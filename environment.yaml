@@ -1,5 +1,5 @@
 ---
-# Devin snapshot-setup blueprint for flux-capacitor.
+# Devin snapshot-setup blueprint for PQC Migration Playbooks.
 # This repo produces Ansible content for PQC migration; the dev
 # environment needs ansible-core, linting, and Molecule with Docker.
 initialize:

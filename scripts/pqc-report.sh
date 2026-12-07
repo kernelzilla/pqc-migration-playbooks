@@ -160,7 +160,7 @@ TS=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date +%Y-%m-%dT%H:%M:%SZ)
 HOST=$(hostname 2>/dev/null || uname -n)
 OS=$( (sed -n 's/^ID=//p' /etc/os-release 2>/dev/null | tr -d '"') || uname -s | tr 'A-Z' 'a-z')
 
-JSON="{\"schema\":\"fluxcapacitor.pqc/pqc-readiness/1\",\"host\":$(jstr "$HOST"),\"timestamp\":$(jstr "$TS"),\"os\":{\"distribution\":$(jstr "$OS"),\"version\":$(jstr "$(uname -r)"),\"family\":$(jstr "$(uname -s)")},\"surfaces\":[$SURFACES],\"summary\":{\"pq-ready\":$n_pq,\"hybrid\":$n_hy,\"classical-only\":$n_cl,\"contained\":$n_co,\"unmeasured\":$n_un},\"overall\":$(jstr "$overall"),\"gates\":{\"fail_on_classical\":$([ "$FAIL_ON_CLASSICAL" = 1 ] && echo true || echo false)}}"
+JSON="{\"schema\":\"kernelzilla.pqc/pqc-readiness/1\",\"host\":$(jstr "$HOST"),\"timestamp\":$(jstr "$TS"),\"os\":{\"distribution\":$(jstr "$OS"),\"version\":$(jstr "$(uname -r)"),\"family\":$(jstr "$(uname -s)")},\"surfaces\":[$SURFACES],\"summary\":{\"pq-ready\":$n_pq,\"hybrid\":$n_hy,\"classical-only\":$n_cl,\"contained\":$n_co,\"unmeasured\":$n_un},\"overall\":$(jstr "$overall"),\"gates\":{\"fail_on_classical\":$([ "$FAIL_ON_CLASSICAL" = 1 ] && echo true || echo false)}}"
 
 if [ "$MARKDOWN" = 1 ]; then
   { echo "# PQC readiness — $HOST"; echo "- $TS  overall: **$overall**"; echo;

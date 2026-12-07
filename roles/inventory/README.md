@@ -1,4 +1,4 @@
-# fluxcapacitor.pqc — `inventory` role
+# kernelzilla.pqc — `inventory` role
 
 Read-only cryptographic inventory implementing **action 1 of NSA CSA
 PP-26-4956** ("Immediate Actions to Push Toward Post-Quantum", Dec 2026):
@@ -77,7 +77,7 @@ linked libraries/probes, never CLI-version inference alone).
 ```yaml
 - hosts: all
   roles:
-    - role: fluxcapacitor.pqc.inventory
+    - role: kernelzilla.pqc.inventory
 ```
 
 Or use `playbooks/inventory.yml`; fetch destination is

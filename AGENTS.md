@@ -51,8 +51,8 @@ Ubuntu, Debian, RHEL/EL, SLES/openSUSE, FreeBSD, and NetBSD.
 
 ## Conventions
 
-- Collection namespace/name: `fluxcapacitor.pqc` (generated under
-  `collections/ansible_collections/fluxcapacitor/pqc/`).
+- Collection namespace/name: `kernelzilla.pqc` (generated under
+  `collections/ansible_collections/kernelzilla/pqc/`).
 - Variable prefix: `pqc_`.
 - Tags: `inventory`, `tls`, `ssh`, `vpn`, `pki`, `policy`, `verify`,
   `contain`, `pure_pqc`.
