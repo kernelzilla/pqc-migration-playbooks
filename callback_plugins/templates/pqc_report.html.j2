@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+{#- kernelzilla.pqc — self-contained per-host HTML conversion report.
+    Context supplied by callback_plugins/pqc_html_report.py:
+      host, generated, playbook, mode, profile, cnsa2_ready, strict,
+      system, stats, domains[], roles_available, failures[], glossary,
+      schema, generator. All CSS/JS inline — no external references. -#}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PQC Report — {{ host }} — {{ generated }}</title>
+<style>
+:root{
+  --bg:#f1f4f9; --card:#ffffff; --ink:#16213a; --mut:#5b6b87; --line:#e2e8f2;
+  --nav1:#0d1730; --nav2:#1c2b52; --acc:#22d3ee; --acc2:#818cf8;
+  --ok:#16a34a; --okbg:#e7f6ec; --warn:#b45309; --warnbg:#fdf1e3;
+  --err:#dc2626; --errbg:#fdeaea; --idle:#64748b; --idlebg:#eef1f6;
+  --vio:#7c3aed; --viobg:#f1ebfd; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:0 22px 56px}
+header.band{background:linear-gradient(135deg,var(--nav1),var(--nav2));color:#e8ecf8;padding:34px 0 30px}
+.band .wrap{padding-bottom:0}
+.kicker{font-size:11.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--acc);font-weight:700}
+h1{font-size:32px;margin:.15em 0 .1em;font-weight:800;letter-spacing:-.01em}
+.meta{color:#9fb0d4;font-size:13px}
+.meta code{font-family:var(--mono);color:#cfe3ff;background:rgba(255,255,255,.07);padding:1px 6px;border-radius:5px}
+.badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.pill{font-size:12px;font-weight:700;padding:4px 12px;border-radius:999px;border:1px solid transparent}
+.pill.apply{background:var(--okbg);color:var(--ok);border-color:#bfe6cb}
+.pill.dry{background:#e8f2fd;color:#1d4ed8;border-color:#c4dcfa}
+.pill.hybrid{background:#e6f9fc;color:#0e7490;border-color:#b3eaf2}
+.pill.pure,.pill.cnsa2{background:var(--viobg);color:var(--vio);border-color:#ddcffb}
+.pill.ready{background:var(--okbg);color:var(--ok)}
+.pill.notready{background:var(--warnbg);color:var(--warn)}
+.band .pill{background:rgba(255,255,255,.10);color:#dbe6ff;border-color:rgba(255,255,255,.18)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin:-20px 0 26px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;text-align:center;box-shadow:0 1px 3px rgba(16,30,60,.06)}
+.stat b{display:block;font-size:22px;line-height:1.1}
+.stat span{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)}
+.stat.bad b{color:var(--err)} .stat.good b{color:var(--ok)}
+section{margin-top:30px}
+h2{font-size:19px;margin:0 0 14px;border-bottom:2px solid var(--line);padding-bottom:8px}
+h2 .cnt{color:var(--mut);font-weight:500;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;box-shadow:0 1px 3px rgba(16,30,60,.05)}
+.card h3{margin:0 0 10px;font-size:15.5px;display:flex;align-items:center;gap:10px;justify-content:space-between}
+.st{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.st.applied{background:var(--okbg);color:var(--ok)}
+.st.skipped{background:var(--warnbg);color:var(--warn)}
+.st.not_present,.st.not_detected,.st.unknown{background:var(--idlebg);color:var(--idle)}
+.st.detected,.st.pqc_capable,.st.hybrid_capable{background:var(--okbg);color:var(--ok)}
+.st.quantum_vulnerable,.st.failure{background:var(--errbg);color:var(--err)}
+.st.classical_only,.st.found{background:var(--warnbg);color:var(--warn)}
+.kv{width:100%;border-collapse:collapse;font-size:13px}
+.kv td{padding:4px 8px 4px 0;vertical-align:top;border-top:1px solid var(--line)}
+.kv td:first-child{color:var(--mut);white-space:nowrap;width:1%;padding-right:14px;font-family:var(--mono);font-size:12px}
+.kv tr:first-child td{border-top:none}
+code.alg, .chip{font-family:var(--mono);font-size:12px;background:#eef2fb;border:1px solid #dbe3f4;border-radius:5px;padding:1px 7px;display:inline-block;margin:1px 2px}
+.chip.ok{background:var(--okbg);border-color:#bfe6cb;color:var(--ok)}
+.chip.off{background:var(--idlebg);border-color:var(--line);color:var(--idle);text-decoration:line-through}
+.chip.bad{background:var(--errbg);border-color:#f3c2c2;color:var(--err)}
+.chip.warn{background:var(--warnbg);border-color:#f0dcbb;color:var(--warn)}
+.tip{position:relative;border-bottom:1px dotted var(--mut);cursor:help}
+.tip::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%) translateY(4px);
+  background:#101a33;color:#e8ecf8;font-size:12px;line-height:1.45;padding:8px 11px;border-radius:8px;
+  width:max-content;max-width:330px;white-space:normal;text-align:left;font-weight:400;
+  opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:60;box-shadow:0 6px 18px rgba(10,20,50,.35)}
+.tip:hover::after,.tip:focus::after{opacity:1;transform:translateX(-50%) translateY(0)}
+details{margin-top:10px}
+details>summary{cursor:pointer;font-size:13px;font-weight:600;color:#2b4a7a;list-style:none;padding:6px 0;user-select:none}
+details>summary::before{content:"▸";display:inline-block;margin-right:7px;transition:transform .15s;color:var(--acc2)}
+details[open]>summary::before{transform:rotate(90deg)}
+.finding{border:1px solid var(--line);border-radius:9px;padding:9px 12px;margin:7px 0;background:#fbfcfe}
+.finding .ft{font-weight:700;font-size:13px}
+.finding p{margin:5px 0 0;font-size:12.5px;color:#3a4a6b}
+.finding p .lbl{color:var(--mut);font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.fkv{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;font-size:12px;margin-top:7px}
+.fkv .k{color:var(--mut);font-family:var(--mono)}
+.failbox{border:1px solid #f3c2c2;border-left:5px solid var(--err);border-radius:9px;background:var(--errbg);padding:10px 14px;margin:8px 0}
+.failbox .ft{font-weight:700} .failbox .fm{font-family:var(--mono);font-size:12px;white-space:pre-wrap;word-break:break-word;margin-top:4px}
+.toolbar{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.toolbar input[type=search]{padding:7px 12px;border:1px solid var(--line);border-radius:8px;font-size:13px;width:260px;background:var(--card)}
+.btn{font-size:12px;font-weight:700;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer;color:var(--ink)}
+.btn:hover{background:#eef2fb}
+.gls{columns:2;column-gap:28px;font-size:12.5px}
+.gls dt{font-family:var(--mono);font-weight:700;color:#2b4a7a;margin-top:6px;break-inside:avoid}
+.gls dd{margin:0 0 6px;color:#3a4a6b;break-inside:avoid}
+footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);color:var(--mut);font-size:12px}
+@media(max-width:700px){.grid{grid-template-columns:1fr}.gls{columns:1}h1{font-size:24px}}
+@media print{.toolbar,.btn{display:none}details:not([open])>*{display:block}details>summary{display:none}}
+</style>
+</head>
+<body>
+
+{# ---------- helpers ---------- #}
+{% macro tip(term, label=None) -%}
+{%- if glossary.get(term) -%}
+<span class="tip" tabindex="0" data-tip="{{ glossary[term] }}">{{ label if label is not none else term }}</span>
+{%- else -%}{{ label if label is not none else term }}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro chip(term, cls='') -%}
+{%- set t = glossary.get(term) -%}
+{%- if t -%}<span class="chip tip {{ cls }}" tabindex="0" data-tip="{{ t }}">{{ term }}</span>
+{%- else -%}<span class="chip {{ cls }}">{{ term }}</span>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro badge(s) -%}
+<span class="tip" tabindex="0" data-tip="{{ glossary.get(s, '') }}"><span class="st {{ s }}">{{ s | replace('_',' ') }}</span></span>
+{%- endmacro %}
+
+{% macro val(v, depth=0) -%}
+{%- if v is none -%}<span class="chip off">—</span>
+{%- elif v is sameas true -%}<span class="chip ok">yes</span>
+{%- elif v is sameas false -%}<span class="chip off">no</span>
+{%- elif v is mapping -%}
+  {%- if depth < 2 -%}
+    {%- for k, vv in v.items() -%}<span style="font-family:var(--mono);font-size:11.5px;color:var(--mut)">{{ k }}:</span> {{ val(vv, depth+1) }}{% if not loop.last %} &nbsp;{% endif %}{%- endfor -%}
+  {%- else -%}<code class="alg">{{ v | tojson }}</code>
+  {%- endif -%}
+{%- elif v is iterable and v is not string -%}
+  {%- for i in v -%}{{ val(i, depth+1) }}{%- endfor -%}
+{%- else -%}
+  {%- set s = v | string -%}
+  {%- if glossary.get(s) -%}{{ chip(s) }}{%- else -%}{{ s }}{%- endif -%}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro kv_table(d, skip=[]) -%}
+<table class="kv">
+{%- for k, v in d.items() if k not in skip -%}
+<tr><td>{{ tip(k) }}</td><td>{{ val(v) }}</td></tr>
+{%- endfor -%}
+</table>
+{%- endmacro %}
+
+{% set title_keys = ['component','name','service','daemon','surface','file','path','hostkey_algo','algorithm','category','type','port','kex'] %}
+{% set prose_keys = ['rationale','reason','detail','remediation','recommended_action','evidence','description'] %}
+{% set chip_keys  = ['classification','status','tier','floor_met','kills_pqc','weak_256','accepted_now','non_nist','class','capable','sig_alg_evidence','session_connection'] %}
+
+{% macro finding(f) %}
+<div class="finding">
+  {%- set ns = namespace(title=None) -%}
+  {%- for tk in title_keys -%}
+    {%- if ns.title is none and f.get(tk) not in (none, '', [], {}) -%}{% set ns.title = f.get(tk) %}{% endif -%}
+  {%- endfor -%}
+  <div class="ft">{{ ns.title if ns.title is not none else (f.get('domain','finding') ~ ' finding') }}
+    {%- for ck in chip_keys if f.get(ck) is not none and f.get(ck) is not mapping and f.get(ck) is not iterable or (f.get(ck) is string) -%}
+      {%- set cv = f.get(ck) -%}
+      {%- if cv is not none and cv is not mapping and (cv is string or cv is sameas true or cv is sameas false) %}
+        {%- if cv is sameas true or cv is sameas false -%}
+          <span class="chip {{ 'ok' if cv else 'off' }} tip" tabindex="0" data-tip="{{ glossary.get(ck, ck) }}">{{ ck }}</span>
+        {%- else -%}
+          <span class="st {{ cv }} tip" tabindex="0" data-tip="{{ glossary.get(cv, glossary.get(ck, ck)) }}">{{ cv | replace('_',' ') }}</span>
+        {%- endif -%}
+      {%- endif -%}
+    {%- endfor -%}
+  </div>
+  {%- if f.get('flags') is mapping -%}
+    <div>{%- for fk, fv in f['flags'].items() if fv -%}
+      <span class="chip warn tip" tabindex="0" data-tip="{{ glossary.get(fk, fk) }}">{{ fk | replace('_','-') }}</span>
+    {%- endfor -%}</div>
+  {%- endif -%}
+  {%- for pk in prose_keys if f.get(pk) -%}
+    <p><span class="lbl">{{ pk }}</span> {{ f[pk] }}</p>
+  {%- endfor -%}
+  {%- set rest = {} -%}
+  {%- for k, v in f.items() -%}
+    {%- if k not in title_keys and k not in prose_keys and k not in chip_keys and k != 'flags' and k != 'domain' -%}
+      {%- set _ = rest.update({k: v}) -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- if rest -%}
+  <div class="fkv">
+    {%- for k, v in rest.items() -%}
+      <span class="k">{{ tip(k) }}</span><span>{{ val(v) }}</span>
+    {%- endfor -%}
+  </div>
+  {%- endif -%}
+</div>
+{% endmacro %}
+
+<header class="band"><div class="wrap">
+  <div class="kicker">Post-Quantum Cryptography · Conversion Report</div>
+  <h1>{{ host }}</h1>
+  <div class="meta">
+    playbook <code>{{ playbook }}</code> · generated <code>{{ generated }}</code> · schema <code>{{ schema }}</code>
+  </div>
+  <div class="badges">
+    <span class="pill {{ 'apply' if mode == 'apply' else 'dry' }} tip" tabindex="0" data-tip="{{ glossary.get(mode, mode) }}">{{ mode }}</span>
+    {%- if profile %}<span class="pill {{ profile }} tip" tabindex="0" data-tip="{{ glossary.get(profile, profile) }}">profile: {{ profile }}</span>{% endif %}
+    {%- if cnsa2_ready is not none %}
+    <span class="pill {{ 'ready' if cnsa2_ready else 'notready' }} tip" tabindex="0" data-tip="{{ glossary.get('cnsa2_ready') }}">
+      CNSA&nbsp;2.0&nbsp;{{ 'ready' if cnsa2_ready else 'not ready' }}</span>{% endif %}
+    {%- if strict %}<span class="pill">strict&nbsp;mode</span>{% endif %}
+  </div>
+</div></header>
+
+<div class="wrap">
+
+<div class="stats">
+  <div class="stat good"><b>{{ stats.get('ok', 0) }}</b><span>ok</span></div>
+  <div class="stat"><b>{{ stats.get('changed', 0) }}</b><span>changed</span></div>
+  <div class="stat"><b>{{ stats.get('skipped', 0) }}</b><span>skipped</span></div>
+  <div class="stat {{ 'bad' if stats.get('failures') }}"><b>{{ stats.get('failures', 0) }}</b><span>failures</span></div>
+  <div class="stat {{ 'bad' if stats.get('unreachable') }}"><b>{{ stats.get('unreachable', 0) }}</b><span>unreachable</span></div>
+  <div class="stat"><b>{{ stats.get('rescued', 0) }}</b><span>rescued</span></div>
+  <div class="stat"><b>{{ stats.get('ignored', 0) }}</b><span>ignored</span></div>
+</div>
+
+<section>
+  <h2>Host</h2>
+  <div class="grid">
+    <div class="card">{{ kv_table(system) }}</div>
+    {%- if roles_available %}
+    <div class="card"><h3>Roles on controller</h3>
+      {%- for r, ok in roles_available.items() | sort -%}
+        <span class="chip {{ 'ok' if ok else 'off' }}">{{ r }}</span>
+      {%- endfor -%}
+    </div>
+    {%- endif %}
+  </div>
+</section>
+
+<section>
+  <h2>Pipeline domains <span class="cnt">{{ domains | length }}</span></h2>
+  <div class="toolbar">
+    <input type="search" id="q" placeholder="Filter findings… (e.g. mlkem, ed25519, quantum_vulnerable)" oninput="filt()">
+    <button class="btn" onclick="setAll(true)">Expand all</button>
+    <button class="btn" onclick="setAll(false)">Collapse all</button>
+  </div>
+  <div class="grid">
+    {%- for d in domains %}
+    <div class="card" id="dom-{{ d.name }}">
+      <h3><span class="tip" tabindex="0" data-tip="{{ glossary.get(d.name, d.name) }}">{{ d.name }}</span>{{ badge(d.status) }}</h3>
+      {%- if d.capable is mapping %}
+      <div style="margin-bottom:8px">
+        {%- for ck, cv in d.capable.items() | sort -%}
+          <span class="chip {{ 'ok' if cv else 'off' }} tip" tabindex="0" data-tip="{{ glossary.get(ck, ck) }}">{{ ck }}</span>
+        {%- endfor -%}
+      </div>
+      {%- elif d.capable is not none %}
+      <div style="margin-bottom:8px">{{ val(d.capable) }}</div>
+      {%- endif -%}
+      {{ kv_table(d.extras) }}
+      {%- if d.findings %}
+      <details><summary>{{ d.findings | length }} finding{{ 's' if d.findings | length != 1 }}</summary>
+        {%- for f in d.findings -%}
+          {%- if f is mapping %}{{ finding(f) }}{% else %}<div class="finding"><div class="ft">{{ val(f) }}</div></div>{% endif -%}
+        {%- endfor -%}
+      </details>
+      {%- endif %}
+    </div>
+    {%- endfor %}
+  </div>
+</section>
+
+{%- if failures %}
+<section>
+  <h2>Task failures <span class="cnt">{{ failures | length }}</span></h2>
+  {%- for f in failures %}
+  <div class="failbox"><div class="ft">{{ f.task }}{{ ' (ignored)' if f.ignore_errors }}</div><div class="fm">{{ f.msg }}</div></div>
+  {%- endfor %}
+</section>
+{%- endif %}
+
+<section>
+  <h2>Glossary</h2>
+  <dl class="gls">
+    {%- for term, dfn in glossary | dictsort %}
+    <dt>{{ term }}</dt><dd>{{ dfn }}</dd>
+    {%- endfor %}
+  </dl>
+</section>
+
+<footer>
+  {{ generator }} · {{ schema }} · rendered {{ generated }} UTC.<br>
+  Reports are per-run snapshots: dry-run reports describe what a conversion <em>would</em> change, apply reports what it did.
+  Cross-check live negotiation per the verify phase (<code style="font-family:var(--mono)">openssl s_client -groups</code>, <code style="font-family:var(--mono)">ssh -vvv</code>) — never assume from config alone.
+</footer>
+
+</div>
+<script>
+function setAll(open){document.querySelectorAll('details').forEach(d=>d.open=open)}
+function filt(){
+  var q=document.getElementById('q').value.toLowerCase();
+  document.querySelectorAll('.finding').forEach(function(el){
+    el.style.display=el.textContent.toLowerCase().includes(q)?'':'none';
+  });
+  document.querySelectorAll('details').forEach(function(d){
+    var any=[].some.call(d.querySelectorAll('.finding'),function(e){return e.style.display!=='none'});
+    d.style.display=(q&&!any)?'none':'';
+  });
+  document.querySelectorAll('.card[id^=dom-]').forEach(function(c){
+    var det=c.querySelector('details');
+    c.style.display=(q&&det&&det.style.display==='none')?'none':'';
+  });
+}
+</script>
+</body>
+</html>
