@@ -1,5 +1,10 @@
 # PQC Migration Playbooks
 
+[![ci](https://github.com/kernelzilla/pqc-migration-playbooks/actions/workflows/ci.yml/badge.svg)](https://github.com/kernelzilla/pqc-migration-playbooks/actions/workflows/ci.yml)
+[![molecule](https://github.com/kernelzilla/pqc-migration-playbooks/actions/workflows/molecule.yml/badge.svg)](https://github.com/kernelzilla/pqc-migration-playbooks/actions/workflows/molecule.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![GitHub release](https://img.shields.io/github/v/release/kernelzilla/pqc-migration-playbooks)](https://github.com/kernelzilla/pqc-migration-playbooks/releases)
+
 Ansible playbooks, scripts, and collections to convert hosts to **post-quantum
 cryptography (PQC)** by default — as completely and as non-disruptively as
 possible.
@@ -79,6 +84,81 @@ and CISA guidance, including:
 - **Verify everything.** Molecule/integration tests assert negotiated
    algorithms after every conversion, not just configuration presence.
 
+## Usage
+
+Requirements on the controller: `ansible-core >= 2.16` plus the
+collections in `requirements.yml`. The wrapper
+`scripts/run-playbooks.sh` resolves the repo `.venv`, installs missing
+collection requirements, and runs `ansible-playbook` with the repo
+`ansible.cfg` — prefer it over invoking ansible-playbook directly.
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+```
+
+1. **Define targets.** Start from `inventory/localhost` or pass
+   `-i`/`PQC_INVENTORY`; scope `pqc_*` variables per host or group.
+2. **Dry-run first.** `./scripts/run-playbooks.sh` runs
+   `playbooks/site.yml` with `--check --diff` — the documented smoke
+   gate; nothing is modified.
+3. **Inventory before touching anything.**
+   `./scripts/run-playbooks.sh inventory --apply` (findings only), or
+   `scripts/crypto-audit.sh` on a host for a read-only scan.
+4. **Apply.** `./scripts/run-playbooks.sh site --apply` runs the full
+   pipeline (preflight → inventory → policy → tls → ssh → vpn → pki →
+   verify → contain). Select phases with `-t` (e.g. `-t tls,verify`),
+   limit hosts with `-l`, or run a single domain, e.g.
+   `./scripts/run-playbooks.sh ssh --apply -l web1`.
+5. **Verify negotiated algorithms** — never trust config files alone:
+   `scripts/verify-tls.sh host:443`, `scripts/verify-ssh.sh host`,
+   `scripts/verify-vpn.sh`, or directly:
+   `openssl s_client -connect host:443 -groups X25519MLKEM768`,
+   `ssh -Q kex`, `ssh -vvv -oKexAlgorithms=mlkem768x25519-sha256 host true`.
+   `scripts/pqc-report.sh` emits a per-host readiness report (JSON or
+   Markdown); run reports are collected under `reports/`.
+
+Key switches: `pqc_profile` (`hybrid` default; `pure_pqc`/`cnsa2`
+opt-in), `pqc_strict` (fail instead of skip-with-warning),
+`pqc_dry_run` (detect/report mode), `pqc_target_group`,
+`pqc_backup_dir`, and the per-domain `pqc_<domain>_enabled` toggles —
+see each role's `defaults/main.yml` and README.
+
+## Backup
+
+Nothing is modified without a restorable copy:
+
+- Every config write uses `backup: true`, leaving a timestamped copy
+  alongside the original file.
+- Before changes, roles archive crypto-relevant config trees into
+  `pqc_backup_dir` (default `/var/backups/pqc`) on the managed host —
+  e.g. `<distro>-crypto-<epoch>.tgz`.
+- Managed changes live in drop-ins wherever the platform allows
+  (`/etc/ssh/sshd_config.d/00-pqc.conf`, nginx/Apache/haproxy drop-in
+  dirs, openssl.cnf provider stanzas), so the original files remain
+  intact and removable as a unit.
+
+## Rollback
+
+Every role ships a tested rollback path (see the `Rollback` section in
+each role's README). General mechanisms:
+
+- **Per-domain flag.** `ansible-playbook playbooks/ssh.yml -e
+  pqc_ssh_rollback=true` (same pattern for `pqc_tls_rollback`,
+  `pqc_vpn_rollback`, `pqc_pki_rollback`, and the platform/contain
+  roles, or `--tags rollback`). Rollback removes managed drop-ins,
+  re-validates (`sshd -t`, daemon config tests), and reloads services.
+- **Handlers.** Failed sshd/TLS/package changes trigger rollback
+  handlers automatically during the run.
+- **SSH lockout runbook** (from `roles/ssh/README.md`): keep your
+  existing session open — the in-use KEX is never removed mid-run —
+  then from console or a surviving session:
+  `rm /etc/ssh/sshd_config.d/00-pqc.conf && sshd -t && systemctl reload sshd`.
+- **Manual restore.** Unpack the matching archive from
+  `/var/backups/pqc`, or copy back the timestamped `backup:` siblings.
+
+Host keys and CA material are never silently deleted; key rotation is
+a deliberate, audited step.
+
 ## Repository layout
 
 ```
@@ -95,3 +175,11 @@ Content is complete: inventory, per-platform policy roles, TLS, SSH,
 VPN, PKI, verification, and containment roles plus the `kernelzilla.pqc`
 collection and orchestrating playbooks. See `docs/` for architecture
 and verification guidance.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[Apache-2.0](LICENSE)
