@@ -49,3 +49,6 @@ pqc_vpn_openvpn_config_paths:
   - /etc/openvpn/server.conf
   - /etc/openvpn/server
   - /usr/local/etc/openvpn
+
+# Rollback trigger for managed VPN connection drop-ins
+pqc_vpn_rollback: false

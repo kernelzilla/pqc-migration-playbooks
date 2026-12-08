@@ -4,6 +4,11 @@
     - pqc_enabled | bool
     - pqc_contain_enabled | bool
   block:
+    - name: Optional containment rollback path
+      ansible.builtin.include_tasks: rollback.yml
+      when: pqc_contain_rollback | bool
+      tags: [contain, rollback]
+
     - name: Create report tmpdir for dry-run/check mode
       ansible.builtin.tempfile:
         state: directory
@@ -28,29 +33,38 @@
 
     - name: Consume/normalize findings
       ansible.builtin.include_tasks: inventory-consume.yml
+      when: not (pqc_contain_rollback | bool)
       tags: [contain, inventory]
 
     - name: Render exception records
       ansible.builtin.include_tasks: exceptions.yml
+      when: not (pqc_contain_rollback | bool)
       tags: [contain]
 
     - name: Opt-in firewall segmentation
       ansible.builtin.include_tasks: segment.yml
+      when:
+        - pqc_contain_segment | bool
+        - not (pqc_contain_rollback | bool)
       tags: [contain]
-      when: pqc_contain_segment | bool
 
     - name: Scheduled weak-crypto detection
       ansible.builtin.include_tasks: detect-schedule.yml
+      when:
+        - not (pqc_dry_run | bool)
+        - not (pqc_contain_rollback | bool)
       tags: [contain, verify]
-      when: not (pqc_dry_run | bool)
 
     - name: SIEM stub
       ansible.builtin.include_tasks: siem-stub.yml
+      when:
+        - not (pqc_dry_run | bool)
+        - not (pqc_contain_rollback | bool)
       tags: [contain]
-      when: not (pqc_dry_run | bool)
 
     - name: Register containment results
       ansible.builtin.include_tasks: register.yml
+      when: not (pqc_contain_rollback | bool)
       tags: [contain, verify]
 
 - name: Disabled notice

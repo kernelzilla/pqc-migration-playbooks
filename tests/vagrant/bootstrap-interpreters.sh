@@ -7,6 +7,8 @@
 #   netbsd*  : no python in base — pkgin install python312
 #              (local/netbsd10 already ships it; install is a no-op)
 #   suse*    : Leap 15.6's python3 is 3.6 — install python311
+#   el8      : AlmaLinux/RHEL 8's platform python is 3.6 — install python39
+#              (ansible-core >=2.17 needs a >=3.9 target interpreter)
 # Idempotent — safe to re-run; skips unknown machines silently.
 set -u
 cd "$(dirname "$0")" || exit
@@ -32,5 +34,7 @@ case "$m" in
              } && sudo pkgin -y install python312' ;;
     suse*)
         run 'sudo zypper -n install -y python311' ;;
+    el8)
+        run 'sudo dnf install -y python39' ;;
     *) exit 0 ;;
 esac

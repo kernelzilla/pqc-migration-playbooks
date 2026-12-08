@@ -1,0 +1,38 @@
+---
+# Rollback RHEL crypto-policy state. The backup tarball is created before
+# platform mutation; use the earliest archive because repeated apply runs
+# can otherwise archive already-migrated state.
+
+- name: Restore earliest crypto-policies backup
+  ansible.builtin.shell: |
+    set -eu
+    archive=$(ls {{ pqc_backup_dir }}/crypto-policies-*.tgz 2>/dev/null | sort | head -1)
+    [ -n "$archive" ] || { echo no-crypto-policy-backup; exit 0; }
+    tar -C / -xzf "$archive"
+    if [ -r /etc/crypto-policies/state/current ]; then
+      policy=$(cat /etc/crypto-policies/state/current)
+      case "$policy" in *:*) ;; *) update-crypto-policies --set "$policy" ;; esac
+    fi
+    echo restored=$archive
+  register: pqc_rhel_rollback_result
+  changed_when: "'restored=' in pqc_rhel_rollback_result.stdout"
+  failed_when: false
+  when: pqc_rhel_crypto_policies_present | default(true) | bool
+
+- name: Remove managed subpolicy module
+  ansible.builtin.file:
+    path: /etc/crypto-policies/policies/modules/PQC-SSH.mod
+    state: absent
+
+- name: Validate sshd after crypto-policy rollback
+  ansible.builtin.command: sshd -t
+  register: pqc_rhel_rollback_sshd_validate
+  changed_when: false
+  failed_when: false
+
+- name: Report RHEL platform rollback
+  ansible.builtin.debug:
+    msg: >-
+      RHEL platform rollback: {{ pqc_rhel_rollback_result.stdout_lines | default(['no crypto-policy backup']) }};
+      sshd validation rc={{ pqc_rhel_rollback_sshd_validate.rc | default('not-run') }}.
+      Whitelisted service restarts remain operator-controlled.

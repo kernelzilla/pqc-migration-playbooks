@@ -1,0 +1,126 @@
+---
+# Rollback TLS-managed configuration. Two recovery mechanisms are used:
+# files created wholesale by this role are removed when they carry the
+# kernelzilla.pqc ownership header; edits inside operator-owned files are
+# reverted from the earliest Ansible backup when one exists, otherwise
+# the managed marker block is stripped. Daemon restarts remain opt-in
+# through pqc_tls_restart_services.
+
+- name: Restore/strip TLS managed configuration
+  ansible.builtin.shell: |
+    set -eu
+    {{ ansible_python_interpreter | default('python3') }} - <<'PY'
+    import os, re, shutil, sys
+
+    roots = ['/etc', '/usr/local/etc', '/usr/pkg/etc']
+    managed = re.compile(r'ANSIBLE MANAGED pqc')
+    owned = re.compile(r'Managed by kernelzilla\.pqc')
+    block = re.compile(
+        r'(?ms)^[ \t]*(?:#|;)[ \t]*BEGIN ANSIBLE MANAGED pqc[^\n]*\n'
+        r'.*?^[ \t]*(?:#|;)[ \t]*END ANSIBLE MANAGED pqc[^\n]*\n?')
+    restored = []
+    stripped = []
+    removed = []
+    skipped = []
+
+    def backups_for(path):
+        directory, name = os.path.split(path)
+        out = []
+        try:
+            names = os.listdir(directory)
+        except OSError:
+            return out
+        pat = re.compile(re.escape(name) + r'\.\d+\.(\d{4}-\d\d-\d\d@[^~]+)~$')
+        for candidate in names:
+            match = pat.match(candidate)
+            if match:
+                out.append((match.group(1), os.path.join(directory, candidate)))
+        return [path for _, path in sorted(out)]
+
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if d not in {'.git', 'node_modules'}]
+            for filename in filenames:
+                path = os.path.join(dirpath, filename)
+                try:
+                    if not os.path.isfile(path) or os.path.getsize(path) > 1048576:
+                        continue
+                    with open(path, 'r', encoding='utf-8', errors='ignore') as handle:
+                        text = handle.read()
+                except (OSError, UnicodeError):
+                    continue
+
+                if path.startswith('/etc/ssh/') or path.startswith('/usr/local/etc/ssh/') or path.startswith('/usr/pkg/etc/ssh/'):
+                    continue
+                if owned.search(text):
+                    try:
+                        os.unlink(path)
+                        removed.append(path)
+                    except OSError:
+                        skipped.append(path)
+                    continue
+                if not managed.search(text):
+                    continue
+
+                backups = backups_for(path)
+                if backups:
+                    try:
+                        shutil.copy2(backups[0], path)
+                        restored.append(path + ' <= ' + backups[0])
+                        continue
+                    except OSError:
+                        pass
+                newtext, count = block.subn('', text)
+                if count:
+                    try:
+                        with open(path, 'w', encoding='utf-8') as handle:
+                            handle.write(newtext)
+                        stripped.append(path)
+                    except OSError:
+                        skipped.append(path)
+                else:
+                    skipped.append(path)
+
+    print('removed_owned=' + ','.join(removed))
+    print('restored_backup=' + ','.join(restored))
+    print('stripped_blocks=' + ','.join(stripped))
+    print('manual_review=' + ','.join(skipped))
+    PY
+  register: pqc_tls_rollback_result
+  changed_when: >-
+    pqc_tls_rollback_result.stdout is regex('(removed_owned|restored_backup|stripped_blocks)=[^,\s]')
+  failed_when: pqc_tls_rollback_result.rc != 0
+
+- name: Reload rollback-affected TLS services (best effort)
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: reloaded
+  loop:
+    - nginx
+    - httpd
+    - haproxy
+    - lighttpd
+    - postfix
+    - postgresql
+    - mariadb
+    - redis
+    - memcached
+    - dovecot
+    - squid
+    - vsftpd
+    - proftpd
+    - stunnel
+    - unbound
+  failed_when: false
+  changed_when: false
+  when: ansible_facts.services is defined or ansible_service_mgr == 'systemd'
+
+- name: Report TLS rollback scope
+  ansible.builtin.debug:
+    msg: >-
+      TLS rollback complete. Output: {{ pqc_tls_rollback_result.stdout_lines | default([]) }}.
+      Ansible backup restoration uses the earliest timestamped backup for each managed
+      file; review any manual_review entries and service-specific cleartext/TLS enablement
+      choices, which remain operator-owned.

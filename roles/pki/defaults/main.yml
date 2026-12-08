@@ -47,3 +47,6 @@ pqc_pki_composite_whitelist:
   - rsa3072_mldsa44
   - p384_mldsa65
   - p521_mldsa87
+
+# Rollback trigger (CA keys are intentionally retained)
+pqc_pki_rollback: false

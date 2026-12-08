@@ -40,6 +40,9 @@ pqc_tls_allow_tls12: false
 # Daemons this role may manage (auto-detected; empty = all detected)
 pqc_tls_daemons: []
 
+# Rollback trigger: restore/remove TLS configuration managed by this role
+pqc_tls_rollback: false
+
 # Restart whitelist — handlers only restart listed daemons
 # (report-and-stage mode by default; no restarts unless listed)
 pqc_tls_restart_services: []

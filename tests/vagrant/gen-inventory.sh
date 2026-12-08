@@ -20,6 +20,7 @@ for dir in machines/*/; do
         freebsd*) py=ansible_python_interpreter=/usr/local/bin/python3 ;;
         netbsd*)  py=ansible_python_interpreter=/usr/pkg/bin/python3.12 ;;
         suse*)    py=ansible_python_interpreter=/usr/bin/python3.11 ;;  # Leap 15.6 default python3 is 3.6 — too old for ansible-core
+        el8)      py=ansible_python_interpreter=/usr/bin/python3.9 ;;   # EL8 platform python is 3.6 — too old for ansible-core >=2.17
         *)        py= ;;
     esac
     # Ephemeral VMs recycle IPs — a rebuilt guest presents a new host

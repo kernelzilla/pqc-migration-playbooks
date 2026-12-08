@@ -28,6 +28,7 @@
          else '9.8' if v is version('9.8', '>=')
          else '9.7' if v is version('9.7', '>=')
          else '9.0-9.6' if v is version('9.0', '>=')
+         else '8.x' if v is version('8.0', '>=')
          else 'unsupported' }}
 
 - name: Version facts

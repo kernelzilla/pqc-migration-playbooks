@@ -1,6 +1,8 @@
 # AlmaLinux 9 (RHEL-family) target for kernelzilla.pqc VM testing.
 Vagrant.configure("2") do |config|
   config.vm.box = "almalinux/9"
+  # AlmaLinux boxes moved off the retired HCP registry in late 2026.
+  config.vm.box_server_url = "https://vagrant.almalinux.org"
   config.vm.hostname = "pqc-el9"
   config.vm.provider :libvirt do |lv|
     lv.memory = 2048

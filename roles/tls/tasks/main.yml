@@ -8,10 +8,16 @@
     pqc_tls_findings: []
     pqc_tls_capable: {}
 
+- name: Optional TLS rollback path
+  ansible.builtin.include_tasks: rollback.yml
+  when: pqc_tls_rollback | bool
+  tags: [tls, rollback]
+
 - name: TLS conversion
   when:
     - pqc_enabled | bool
     - pqc_tls_enabled | bool
+    - not pqc_tls_rollback | bool
   block:
     - name: Detect linked-library capability
       ansible.builtin.include_tasks: detect.yml

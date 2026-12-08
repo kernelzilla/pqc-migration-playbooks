@@ -8,10 +8,12 @@ pqc_dry_run: false
 pqc_experimental: false
 pqc_pure_ack: false
 pqc_backup_dir: /var/backups/pqc
+pqc_rhel_rollback: false
 
 # Per-release policy map — overridden by vars/<track>.yml.
 # Values: CONTAIN | DEFAULT:PQ | DEFAULT:TEST-PQ | assert
 pqc_rhel_policy:
+  "8.x": CONTAIN
   "9.0-9.6": CONTAIN
   "9.7": "DEFAULT:PQ"
   "9.8": "DEFAULT:PQ"

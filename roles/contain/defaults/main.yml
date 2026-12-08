@@ -30,3 +30,6 @@ pqc_contain_scan_schedule: weekly # OnCalendar=weekly / cron 0 3 * * 0
 
 # SIEM stub — optional webhook; never required
 pqc_contain_siem_webhook: ""
+
+# Rollback trigger for scheduled detection/SIEM/segmentation artifacts
+pqc_contain_rollback: false

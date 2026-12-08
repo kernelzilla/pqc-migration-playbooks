@@ -6,6 +6,11 @@
     - pqc_enabled | default(true) | bool
     - pqc_pki_enabled | bool
   block:
+    - name: Optional PKI rollback path
+      ansible.builtin.include_tasks: rollback.yml
+      when: pqc_pki_rollback | bool
+      tags: [pki, rollback]
+
     - name: Enforce private-PKI scope
       ansible.builtin.fail:
         msg: >-
@@ -27,26 +32,32 @@
 
     - name: Detect PKI capabilities
       ansible.builtin.include_tasks: detect.yml
+      when: not (pqc_pki_rollback | bool)
       tags: [pki]
 
     - name: Stand up CA root
       ansible.builtin.include_tasks: ca.yml
+      when: not (pqc_pki_rollback | bool)
       tags: [pki]
 
     - name: Reissue certificate inventory
       ansible.builtin.include_tasks: reissue.yml
+      when: not (pqc_pki_rollback | bool)
       tags: [pki]
 
     - name: Trust-anchor distribution
       ansible.builtin.include_tasks: trustanchors.yml
+      when: not (pqc_pki_rollback | bool)
       tags: [pki]
 
     - name: Code/package signing
       ansible.builtin.include_tasks: codesign.yml
+      when: not (pqc_pki_rollback | bool)
       tags: [pki]
 
     - name: Register verification results
       ansible.builtin.include_tasks: register.yml
+      when: not (pqc_pki_rollback | bool)
       tags: [pki, verify]
 
 - name: Role disabled notice

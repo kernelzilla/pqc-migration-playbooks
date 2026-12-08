@@ -11,8 +11,13 @@
   loop: "{{ pqc_tls_daemons_present | default([]) | select('in', pqc_tls_verify_ports.keys() | list) | list }}"
 
 - name: Probe negotiated group per daemon/port
+  # Many detected daemons use plaintext listeners or protocol-specific
+  # STARTTLS negotiation (redis/postgres/mysql/etc.). A direct s_client
+  # handshake then waits forever even with stdin closed. Bound every
+  # best-effort probe; timeout(1) is present on the supported Linux/BSD
+  # target bases.
   ansible.builtin.shell: >-
-    openssl s_client -groups {{ pqc_tls_effective_groups.split(':')[0] }}
+    timeout 6 openssl s_client -groups {{ pqc_tls_effective_groups.split(':')[0] }}
     -tls1_3 -connect 127.0.0.1:{{ item.1 }} -brief </dev/null
   loop: "{{ pqc_tls_verify_pairs | default([]) | subelements('port') | list }}"
   register: pqc_tls_verify_probe

@@ -8,10 +8,16 @@
     pqc_vpn_findings: []
     pqc_vpn_capable: {}
 
+- name: Optional VPN rollback path
+  ansible.builtin.include_tasks: rollback.yml
+  when: pqc_vpn_rollback | bool
+  tags: [vpn, rollback]
+
 - name: VPN conversion
   when:
     - pqc_enabled | bool
     - pqc_vpn_enabled | bool
+    - not pqc_vpn_rollback | bool
   block:
     - name: Detect daemons and ML-KEM backends
       ansible.builtin.include_tasks: detect.yml
