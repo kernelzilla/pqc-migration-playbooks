@@ -34,6 +34,7 @@
   loop:
     - /etc/ssh
     - /usr/local/etc/ssh
+    - /usr/pkg/etc/ssh
   register: pqc_ssh_etcdirs
   changed_when: false
   check_mode: false
@@ -62,6 +63,66 @@
                 | selectattr('item', 'equalto', '/usr/local/etc/ssh')
                 | map(attribute='stat.exists') | first | default(false)) | bool)
          else '/etc/ssh/sshd_config') }}
+
+- name: Detect sshd server binary presence
+  ansible.builtin.command: "sh -c 'command -v sshd || { test -x /usr/sbin/sshd && echo /usr/sbin/sshd; } || { test -x /usr/pkg/sbin/sshd && echo /usr/pkg/sbin/sshd; } || true'"
+  register: pqc_ssh_sshd_bin
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_ssh_tier != 'unknown'
+
+- name: Resolve P-384 host key path (active sshd config dir)
+  ansible.builtin.set_fact:
+    pqc_ssh_p384_hostkey: "{{ pqc_ssh_main_cfg | dirname }}/ssh_host_ecdsa_p384_key"
+
+- name: Enumerate existing host keys for explicit HostKey lines
+  ansible.builtin.find:
+    paths: "{{ pqc_ssh_main_cfg | dirname }}"
+    patterns: "ssh_host_*_key"
+    file_type: file
+  register: pqc_ssh_hostkey_files
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when:
+    - pqc_ssh_tier != 'unknown'
+    - pqc_ssh_sshd_bin.stdout | length > 0
+
+- name: Build HostKey list — P-384 key plus every pre-existing key
+  ansible.builtin.set_fact:
+    pqc_ssh_hostkey_lines: >-
+      {{ [pqc_ssh_p384_hostkey]
+         + (pqc_ssh_hostkey_files.files | default([])
+            | map(attribute='path')
+            | reject('equalto', pqc_ssh_p384_hostkey) | sort | list) }}
+  when:
+    - pqc_ssh_tier != 'unknown'
+    - pqc_ssh_sshd_bin.stdout | length > 0
+
+- name: Build managed HostKey block content
+  ansible.builtin.set_fact:
+    pqc_ssh_hostkey_block: "{{ pqc_ssh_hostkey_lines | map('regex_replace', '^(.*)$', 'HostKey \\1') | join('\n') }}"
+  when:
+    - pqc_ssh_tier != 'unknown'
+    - pqc_ssh_sshd_bin.stdout | length > 0
+
+- name: Wire P-384 host key into sshd config
+  ansible.builtin.blockinfile:
+    path: "{{ pqc_ssh_main_cfg }}"
+    marker: "# {mark} ANSIBLE MANAGED pqc hostkeys"
+    backup: true
+    block: "{{ '# Managed by kernelzilla.pqc — ECDSA P-384 classical-floor host key\n'
+      + '# (CNSA-1.0 fallback floor). Once any HostKey directive is present sshd\n'
+      + '# stops auto-loading its default key paths, so every pre-existing key is\n'
+      + '# listed explicitly — host identity stays intact; rotation of flagged\n'
+      + '# keys is never forced (rules 1/9).\n'
+      + pqc_ssh_hostkey_block }}"
+  when:
+    - pqc_ssh_tier != 'unknown'
+    - pqc_ssh_sshd_bin.stdout | length > 0
+    - not (pqc_dry_run | bool)
+  notify: Validate sshd config
 
 - name: Ensure Include directive exists for drop-in dir
   ansible.builtin.lineinfile:
