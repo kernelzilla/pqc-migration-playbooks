@@ -138,7 +138,7 @@
         path: "{{ item }}"
         marker: "# {mark} ANSIBLE MANAGED pqc tls floor"
         backup: true
-        block: "{{ lookup('ansible.builtin.template', 'postgres-pqc-tls.conf.j2', wantlist=False) }}"
+        block: "{{ lookup('ansible.builtin.template', 'postgres-pqc-tls.conf.j2') | join('') }}"
       loop: "{{ pqc_tls_postgres_conf.stdout_lines | default([]) }}"
       when:
         - pqc_tls_postgres_confd.stdout_lines | default([]) | length == 0

@@ -16,10 +16,17 @@
       {{ pqc_inv_tmpdir.path if (pqc_dry_run | bool or ansible_check_mode | bool)
          else pqc_inventory_dir }}
 
+- name: Render prioritized findings JSON
+  # ansible-core <=2.18 literal_eval's the rendered output to a list of
+  # dicts; >=2.19 keeps it a string. join('') must NOT be used — it
+  # stringifies dict elements into python reprs.
+  ansible.builtin.set_fact:
+    pqc_inv_pri: "{{ lookup('ansible.builtin.template', 'priorities.j2') }}"
+
 - name: Compute prioritized findings (critical-service matches + priority)
   ansible.builtin.set_fact:
     pqc_inventory_report_findings: >-
-      {{ lookup('ansible.builtin.template', 'priorities.j2', wantlist=False) | from_json }}
+      {{ pqc_inv_pri | from_json if pqc_inv_pri is string else pqc_inv_pri }}
 
 - name: Ensure report directory exists
   ansible.builtin.file:
