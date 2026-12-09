@@ -24,6 +24,7 @@
   ansible.builtin.set_fact:
     pqc_tls_dovecot_confd: >-
       {{ pqc_tls_dovecot_stat.results
+         | selectattr('stat.exists')
          | selectattr('stat.isdir')
          | map(attribute='stat.path') | first | default('') }}
     pqc_tls_dovecot_conf: >-

@@ -122,7 +122,7 @@
                   else '/etc/sysconfig/ssh' if ansible_os_family == 'Suse'
                   else '') }}
     pqc_ssh_cp_policy_kex: >-
-      {{ (backend | regex_findall('-oKexAlgorithms=([^\'" \t]+)')
+      {{ (backend | regex_findall('-oKexAlgorithms=([a-zA-Z0-9@.,_/-]+)')
          | first | default('')) | split(',') | select | list }}
     pqc_ssh_killmode: >-
       {{ unit | regex_findall('(?m)^KillMode=(\S+)') | first | default('', true) }}

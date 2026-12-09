@@ -138,6 +138,7 @@
   ansible.builtin.set_fact:
     pqc_tls_exim_split_main: >-
       {{ pqc_tls_exim_stat.results
+         | selectattr('stat.exists')
          | selectattr('stat.isdir')
          | map(attribute='stat.path') | first | default('') }}
     pqc_tls_exim_conf: >-

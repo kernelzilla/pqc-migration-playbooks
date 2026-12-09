@@ -80,6 +80,7 @@
          | map(attribute='stat.path') | first | default('') }}
     pqc_tls_slapd_cnconfig: >-
       {{ pqc_tls_slapd_stat.results
+         | selectattr('stat.exists')
          | selectattr('stat.isdir')
          | map(attribute='stat.path') | first | default('') }}
 
