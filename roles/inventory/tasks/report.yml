@@ -19,7 +19,7 @@
 - name: Compute prioritized findings (critical-service matches + priority)
   ansible.builtin.set_fact:
     pqc_inventory_report_findings: >-
-      {{ lookup('ansible.builtin.template', 'priorities.j2') | from_json }}
+      {{ lookup('ansible.builtin.template', 'priorities.j2', wantlist=False) | from_json }}
 
 - name: Ensure report directory exists
   ansible.builtin.file:

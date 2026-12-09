@@ -78,7 +78,7 @@
   ansible.builtin.blockinfile:
     path: /etc/openssl/openssl.cnf
     marker: "# {mark} kernelzilla.pqc oqsprovider"
-    block: "{{ lookup('template', 'openssl-cnf-providers.cnf.j2') }}"
+    block: "{{ lookup('ansible.builtin.template', 'openssl-cnf-providers.cnf.j2', wantlist=False) }}"
     backup: true
     create: true
     # openssl_conf must live in the unnamed default section (before the
@@ -96,7 +96,7 @@
   ansible.builtin.blockinfile:
     path: /usr/pkg/etc/openssl/openssl.cnf
     marker: "# {mark} kernelzilla.pqc oqsprovider"
-    block: "{{ lookup('template', 'openssl-cnf-providers.cnf.j2') }}"
+    block: "{{ lookup('ansible.builtin.template', 'openssl-cnf-providers.cnf.j2', wantlist=False) }}"
     backup: true
     create: true
     insertbefore: BOF

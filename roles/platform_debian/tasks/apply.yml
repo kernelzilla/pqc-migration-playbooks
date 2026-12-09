@@ -142,7 +142,7 @@
   ansible.builtin.blockinfile:
     path: /etc/ssl/openssl.cnf
     marker: "# {mark} kernelzilla.pqc oqsprovider"
-    block: "{{ lookup('template', 'openssl-cnf-providers.cnf.j2') }}"
+    block: "{{ lookup('ansible.builtin.template', 'openssl-cnf-providers.cnf.j2', wantlist=False) }}"
     insertbefore: "\\[provider_sect\\]"
     backup: true
   when:
