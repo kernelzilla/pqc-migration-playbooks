@@ -102,16 +102,41 @@ case $PLAYBOOK in
 esac
 [ -f "$PB" ] || { echo "no such playbook: $PB (try --list)" >&2; exit 2; }
 
-# Prefer the repo .venv toolchain (environment.yaml builds it); fall
-# back to PATH so the script still works on a bare checkout.
+# Prefer the repo .venv toolchain; bootstrap it on first run so the
+# pinned controller toolchain (requirements-dev.txt) is used rather
+# than whatever system ansible happens to be installed (an old EPEL
+# ansible silently changes templating behavior). PATH ansible is only
+# a last resort: no python>=3.10, failed install, or --no-deps.
 if [ -x .venv/bin/ansible-playbook ]; then
   PATH="$REPO_ROOT/.venv/bin:$PATH"
+elif [ "$NO_DEPS" -eq 0 ]; then
+  VENV_PY=""
+  for p in python3.13 python3.12 python3.11 python3; do
+    if command -v "$p" >/dev/null 2>&1; then VENV_PY=$p; break; fi
+  done
+  if [ -n "$VENV_PY" ] && "$VENV_PY" -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
+    echo "no repo .venv — creating one with $("$VENV_PY" --version 2>&1) (requirements-dev.txt) ..."
+    if "$VENV_PY" -m venv .venv &&
+       .venv/bin/pip install -q --upgrade pip &&
+       .venv/bin/pip install -q -r requirements-dev.txt; then
+      PATH="$REPO_ROOT/.venv/bin:$PATH"
+    else
+      echo "WARNING: .venv bootstrap failed; falling back to PATH ansible." >&2
+    fi
+  else
+    echo "WARNING: no repo .venv and no python>=3.10 to build one; falling back to PATH ansible." >&2
+  fi
 fi
 command -v ansible-playbook >/dev/null 2>&1 || {
-  echo "ansible-playbook not found: no repo .venv and not on PATH." >&2
-  echo "Bootstrap per environment.yaml or: pip install -r requirements-dev.txt" >&2
+  echo "ansible-playbook not found: .venv bootstrap failed/skipped and none on PATH." >&2
+  echo "Fix: install python>=3.10 with venv support, or ansible-core>=2.16 on PATH." >&2
   exit 1
 }
+SYS_AV=$(ansible --version 2>/dev/null | sed -n '1s/.*core \([0-9.]*\).*/\1/p;1s/^ansible \([0-9.]*\).*/\1/p')
+case ${SYS_AV:-0} in
+  2.1[0-5].*|2.[0-9].*|1.*)
+    echo "WARNING: ansible-core $SYS_AV is below the tested >=2.16 floor — use the repo .venv." >&2 ;;
+esac
 
 # Galaxy deps (platform_suse needs community.general). One-time check;
 # skipped with --no-deps for air-gapped or pre-installed controllers.

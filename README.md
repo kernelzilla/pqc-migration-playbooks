@@ -88,9 +88,12 @@ and CISA guidance, including:
 
 Requirements on the controller: `ansible-core >= 2.16` plus the
 collections in `requirements.yml`. The wrapper
-`scripts/run-playbooks.sh` resolves the repo `.venv`, installs missing
-collection requirements, and runs `ansible-playbook` with the repo
-`ansible.cfg` — prefer it over invoking ansible-playbook directly.
+`scripts/run-playbooks.sh` resolves the repo `.venv` — bootstrapping it
+with the pinned toolchain on first run (requires python >= 3.10;
+`--no-deps` skips) — installs missing collection requirements, and runs
+`ansible-playbook` with the repo `ansible.cfg` — prefer it over
+invoking ansible-playbook directly. A system ansible < 2.16 on PATH
+is only a last-resort fallback and prints a warning.
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
