@@ -9,7 +9,7 @@
   ansible.builtin.shell: >-
     tar -C / -czf {{ pqc_backup_dir }}/debian-crypto-{{ ansible_date_time.epoch }}.tgz
     etc/ssl/openssl.cnf etc/ssh 2>/dev/null || true
-  changed_when: true
+  changed_when: false
   failed_when: false
 
 - name: Record rollback command

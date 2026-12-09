@@ -9,6 +9,29 @@ gated on `sshd -t`, applied serially, verified with a fresh connection,
 and reversible via a rollback handler. Client `ssh_config.d` is
 configured in parallel.
 
+**Crypto-policies governed hosts (RHEL-family):** on EL, sshd.service
+launches `sshd -D $OPTIONS $CRYPTO_POLICY` where `$CRYPTO_POLICY`
+(generated from `/etc/crypto-policies/back-ends/opensshserver.config`)
+supplies `-oKexAlgorithms=...` and friends as command-line options.
+`-o` args are processed *before* all config files and are
+first-match-wins — they shadow every `sshd_config.d` drop-in (`sshd -T`
+still shows the drop-in because it only reads config files — that's the
+trap). The role detects this (`$CRYPTO_POLICY` in the unit's ExecStart
++ a `-oKexAlgorithms` in the generated backend + the running daemon's
+argv) and, instead of a `.pmod` (which EL8's crypto-policies
+`key_exchange` map cannot even express for sntrup), prepends its own
+`-oKexAlgorithms=<managed list>` into `$OPTIONS` in
+`/etc/sysconfig/sshd` — the documented admin env file loaded after the
+policy file. Ours is parsed first and wins; all other policy options
+still track `update-crypto-policies` live. If a unit has no env var
+before `$CRYPTO_POLICY`, a commented snapshot `CRYPTO_POLICY=...`
+override is written instead (re-run the role after any
+`update-crypto-policies --set`). Applied via `systemctl restart sshd`
+guarded on `KillMode=process` (stock RHEL keeps sessions alive); the
+composed argv is validated with `sshd -T` against the live policy args
+*before* anything is written. Disable with
+`pqc_ssh_crypto_policy_manage: false`.
+
 ## Capability tiers (feature-first detection)
 
 | Tier | Meaning | Action |
@@ -39,6 +62,7 @@ SUSE-RU-2026:4110-1.
 | `pqc_ssh_warn_weak_crypto` | `true` | Set `WarnWeakCrypto yes` on >=10.1 |
 | `pqc_ssh_batch_size` | `1` | Serial batch for the SSH play |
 | `pqc_ssh_rollback` | `false` | Invoke the rollback path |
+| `pqc_ssh_crypto_policy_manage` | `true` | On crypto-policies governed sshd (EL), prepend `-oKexAlgorithms` via the service env file so the managed list beats `-o` args |
 | `pqc_ssh_userkey_audit` | `true` | Audit all users' SSH/GPG keys for weak-256/deprecated types (findings-only, never modifies keys) + stranding analysis vs `sshd -T` |
 | `pqc_ssh_userkey_dirs` | `[]` | Extra `.ssh` dirs beyond the standard glob |
 
@@ -85,9 +109,13 @@ If a fresh SSH connection fails after a change:
    never removed mid-run.
 2. From the console or a surviving session:
    `rm /etc/ssh/sshd_config.d/00-pqc.conf && sshd -t && systemctl reload sshd`
+   On crypto-policies governed hosts additionally delete the
+   `ANSIBLE MANAGED pqc crypto-policy kex` block in
+   `/etc/sysconfig/sshd` and `systemctl restart sshd` (a reload keeps
+   the stale `-o` argv).
 3. Or re-run: `ansible-playbook playbooks/ssh.yml -e pqc_ssh_rollback=true`
-   (or `--tags rollback`) — removes managed drop-ins, re-validates,
-   reloads.
+   (or `--tags rollback`) — removes managed drop-ins + the env-file
+   prepend block, re-validates, reloads/restarts as needed.
 4. Per-file timestamped `.bak` backups exist next to every edited file.
 
 ## Ed25519 / signatures policy (digest 7.8)

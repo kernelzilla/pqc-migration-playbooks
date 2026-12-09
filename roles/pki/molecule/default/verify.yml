@@ -1,8 +1,30 @@
 ---
+# Molecule verify runs as a separate ansible-playbook invocation —
+# converge-time facts (pqc_verify_results, pqc_pki_mldsa_ok,
+# pqc_pki_capable) do NOT persist here. Re-run the role's read-only
+# detect + register task files to re-derive capability facts, then
+# assert the on-disk CA artifacts and the effective signature
+# algorithm (rule 6 — verify, don't assume).
 - name: Verify — pki role results
   hosts: all
-  gather_facts: false
+  gather_facts: true
   tasks:
+    - name: Re-run pki detection → registration (read-only probes)
+      block:
+        - name: Init verify-time state
+          ansible.builtin.set_fact:
+            pqc_verify_results: {}
+
+        - name: Capability detection pass
+          ansible.builtin.include_role:
+            name: pki
+            tasks_from: detect
+
+        - name: Registration pass
+          ansible.builtin.include_role:
+            name: pki
+            tasks_from: register
+
     - name: Assert pqc_verify_results.pki registered
       ansible.builtin.assert:
         that:
@@ -13,24 +35,75 @@
       ansible.builtin.assert:
         that:
           - pqc_pki_capable is defined
-          - pqc_pki_findings is defined
+          - pqc_pki_capable.mldsa is defined
+          - pqc_pki_capable.composite is defined
         fail_msg: "pki domain facts missing"
 
-    - name: Verify CA signature algorithm when ML-DSA was possible
+    - name: Stat on-disk CA artifacts
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ pqc_pki_ca_key_dir }}/ca.pem"
+        - "{{ pqc_pki_ca_key_dir }}/ca.key"
+      register: pqc_mol_ca_stat
+
+    - name: CA root + key must exist when ML-DSA issuance was possible
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+        fail_msg: >-
+          openssl {{ pqc_pki_openssl_ver }} is ML-DSA capable but
+          {{ item.stat.path }} is missing — CA bootstrap did not run
+      loop: "{{ pqc_mol_ca_stat.results }}"
+      when: pqc_pki_mldsa_ok | bool
+
+    - name: Missing CA root must be explained by OpenSSL <3.5
+      ansible.builtin.assert:
+        that:
+          - not (pqc_pki_mldsa_ok | default(false) | bool)
+        fail_msg: >-
+          {{ pqc_pki_ca_key_dir }}/ca.pem absent although ML-DSA
+          issuance was possible (openssl {{ pqc_pki_openssl_ver }})
+      when:
+        - not (pqc_mol_ca_stat.results[0].stat.exists | default(false))
+        - pqc_pki_ca_algorithm | default('mldsa65') in ['mldsa44', 'mldsa65', 'mldsa87']
+
+    - name: CA private key must be root-only (0600)
+      ansible.builtin.assert:
+        that:
+          - pqc_mol_ca_stat.results[1].stat.mode in ['0600', '600']
+        fail_msg: "ca.key mode is {{ pqc_mol_ca_stat.results[1].stat.mode }}, expected 0600"
+      when: pqc_mol_ca_stat.results[1].stat.exists | default(false) | bool
+
+    # scripts/pqc-ca.sh lives on the controller — a `command` task runs
+    # on the managed host, so verify the effective cert with in-host
+    # openssl instead (same checks the script's `verify` performs).
+    - name: Read effective CA signature algorithm
       ansible.builtin.command: >-
-        {{ role_path }}/../../scripts/pqc-ca.sh verify -d /tmp/molecule-pqc-ca -f /tmp/molecule-pqc-ca/ca.pem
+        openssl x509 -in {{ pqc_pki_ca_key_dir }}/ca.pem -noout -text
+      register: ca_text
+      changed_when: false
+      failed_when: false
+      when: pqc_mol_ca_stat.results[0].stat.exists | default(false) | bool
+
+    - name: Verify CA chain (self-signed root verifies against itself)
+      ansible.builtin.command: >-
+        openssl verify -CAfile {{ pqc_pki_ca_key_dir }}/ca.pem {{ pqc_pki_ca_key_dir }}/ca.pem
       register: ca_verify
       changed_when: false
       failed_when: false
-      when: pqc_pki_mldsa_ok | default(false) | bool
+      when: pqc_mol_ca_stat.results[0].stat.exists | default(false) | bool
 
-    - name: Assert verify passed and showed ML-DSA
+    - name: Assert chain verify passed and showed ML-DSA when ML-DSA expected
       ansible.builtin.assert:
         that:
-          - ca_verify.rc | default(1) == 0
-          - "'ML-DSA' in (ca_verify.stdout | default('')) or 'mldsa' in (ca_verify.stdout | default('') | lower)"
-        fail_msg: "CA verify failed or no ML-DSA signature algorithm"
-      when: pqc_pki_mldsa_ok | default(false) | bool
+          - ca_verify.rc == 0
+          - "ca_verify.stdout is search(': OK')"
+          - "'ML-DSA' in (ca_text.stdout | default('')) or 'mldsa' in (ca_text.stdout | default('') | lower)"
+        fail_msg: "CA verify failed or no ML-DSA signature algorithm: {{ ca_verify.stdout | default(ca_verify.stderr | default('')) }}"
+      when:
+        - pqc_mol_ca_stat.results[0].stat.exists | default(false) | bool
+        - pqc_pki_mldsa_ok | bool
 
     - name: Assert no private key outside the molecule tmpdir
       ansible.builtin.command: >-

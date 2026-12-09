@@ -21,15 +21,26 @@
     - name: Canary — verify a NEW connection negotiates PQ KEX
       # Probe the strongest KEX this host's tier actually offers —
       # hardcoding mlkem would always fail on sntrup_only-tier hosts
-      # (OpenSSH 8.5–9.8, e.g. NetBSD 10 base 9.6). -vv captures the
-      # negotiated host-key + server-signature algorithms as well, so
-      # the AUTH side is verified live, not just KEX.
+      # (OpenSSH 8.5–9.8, e.g. NetBSD 10 base 9.6). The pin is further
+      # intersected with the CONTROL node's `ssh -Q kex`: pinning a wire
+      # name the local client doesn't implement (e.g. EL8's
+      # sntrup4591761x25519-sha512@tinyssh.org from a >=9.6 client)
+      # fails before any connection is made. With no shared name the
+      # canary connects unpinned — negotiated algorithms are still
+      # recorded, and the on-host loopback probe carries the PQ evidence.
+      # -vv captures the negotiated host-key + server-signature
+      # algorithms as well, so the AUTH side is verified live, not just
+      # KEX.
       vars:
-        pqc_ssh_canary_kex: "{{ pqc_ssh_proposed_kex | default(['mlkem768x25519-sha256']) | first }}"
+        pqc_ssh_local_kex: "{{ lookup('pipe', 'ssh -Q kex 2>/dev/null', errors='ignore') | split('\n') | select | list }}"
+        pqc_ssh_canary_kex: >-
+          {{ pqc_ssh_proposed_kex | default([])
+             | select('in', pqc_ssh_local_kex) | list | first
+             | default('') }}
       ansible.builtin.command: >-
         ssh -vv -o BatchMode=yes -o ConnectTimeout=10
         -o StrictHostKeyChecking=accept-new
-        -o KexAlgorithms={{ pqc_ssh_canary_kex }}
+        {{ '-o KexAlgorithms=' ~ pqc_ssh_canary_kex if pqc_ssh_canary_kex | length > 0 else '' }}
         {{ '-i ' ~ ansible_ssh_private_key_file if ansible_ssh_private_key_file is defined else '' }}
         {{ '-p ' ~ ansible_port ~ ' ' if ansible_port is defined else '' }}
         {{ ansible_user | default(lookup('env', 'USER')) }}@{{ ansible_host | default(inventory_hostname) }} true
@@ -64,7 +75,7 @@
         msg: >-
           WARNING: fresh-connection canary to
           {{ ansible_host | default(inventory_hostname) }} did not
-          negotiate {{ pqc_ssh_proposed_kex | default(['mlkem768x25519-sha256']) | first }}
+          complete{{ ' with pinned KEX ' ~ pqc_ssh_canary_kex if pqc_ssh_canary_kex | default('') | length > 0 else ' (no shared PQ wire name with the control node — connected unpinned)' }}
           (rc={{ pqc_ssh_canary.rc | default(-1) }}).
           Continuing only because pqc_strict is false; the existing
           session path is intact.
@@ -76,8 +87,10 @@
     - name: Fail canary in strict mode
       ansible.builtin.fail:
         msg: >-
-          pqc_strict: canary connection did not negotiate
-          mlkem768x25519-sha256 on {{ ansible_host | default(inventory_hostname) }}.
+          pqc_strict: canary connection to
+          {{ ansible_host | default(inventory_hostname) }} failed
+          (rc={{ pqc_ssh_canary.rc | default(-1) }},
+          pinned KEX={{ pqc_ssh_canary_kex | default('(unpinned)') }}).
       when:
         - pqc_ssh_canary.rc | default(0) != 0
         - pqc_strict | default(false) | bool

@@ -18,6 +18,22 @@
     pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh', 'type': 'effective_algolist', 'detail': item}] }}"
   loop: "{{ pqc_ssh_verify_t.stdout_lines | default([]) | select('search', '^(hostkeyalgorithms|pubkeyaccepted)') | list }}"
 
+# On crypto-policy governed hosts `sshd -T` alone is misleading (it
+# omits the daemon's -o argv). Capture the RUNNING daemon's effective
+# -oKexAlgorithms plus the env-sourced sshd -T dump as the evidence.
+- name: Read running daemon's effective -oKexAlgorithms (governed hosts)
+  ansible.builtin.command: "sh -c 'for f in /proc/[0-9]*/comm; do [ \"$(cat $f 2>/dev/null)\" = sshd ] && { tr \"\\0\" \" \" < ${f%comm}cmdline 2>/dev/null; echo; }; done | grep -oE \"-oKexAlgorithms=[^ ]*\" | head -1'"
+  register: pqc_ssh_verify_argv
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_ssh_crypto_governed | default(false) | bool
+
+- name: Record governed-argv KEX evidence
+  ansible.builtin.set_fact:
+    pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh', 'type': 'effective_argv_kex', 'detail': pqc_ssh_verify_argv.stdout | default('')}] }}"
+  when: pqc_ssh_crypto_governed | default(false) | bool
+
 - name: Live loopback probe — negotiated KEX + host-key algorithm
   # ssh -vv prints KEXINIT results even when auth later fails — no
   # credential needed to confirm which host-key algo negotiates.

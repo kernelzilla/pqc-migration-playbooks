@@ -1,8 +1,50 @@
 ---
+# Molecule verify runs as a separate ansible-playbook invocation —
+# converge-time facts (pqc_status, pqc_platform_facts, pqc_surfaces,
+# pqc_verify_results.policy) do NOT persist here. Re-run the role's
+# read-only facts probe + the oqsprovider registration probe, then
+# re-run register — every value asserted below is re-derived from
+# live probes (openssl list -tls-groups, ssh -Q kex, sshd -T), not
+# remembered config (rule 6 — verify, don't assume).
 - name: Verify — platform_freebsd results
   hosts: all
-  gather_facts: false
+  gather_facts: true
   tasks:
+    - name: Re-run facts → provider probe → register (read-only)
+      block:
+        - name: Init verify-time state
+          ansible.builtin.set_fact:
+            pqc_verify_results: {}
+
+        - name: Platform facts pass
+          ansible.builtin.include_role:
+            name: platform_freebsd
+            tasks_from: facts
+
+        - name: Load release vars (mirrors main.yml ordering)
+          ansible.builtin.include_vars:
+            file: "{{ playbook_dir }}/../../vars/FreeBSD-{{ pqc_freebsd_major }}.yml"
+          when: pqc_freebsd_major is defined
+          failed_when: false
+
+        # Same read-only probe as openssl.yml "verify oqsprovider
+        # registered" — the write tasks around it are intentionally
+        # NOT re-run in the verifier.
+        - name: "14.x: re-probe oqsprovider registration"
+          ansible.builtin.command: >-
+            sh -c 'openssl list -providers 2>/dev/null;
+            openssl list -kem-algorithms -provider oqsprovider 2>/dev/null | head -15 || true'
+          register: pqc_fb_oqs_check
+          changed_when: false
+          check_mode: false
+          failed_when: false
+          when: pqc_freebsd_track in ['14.4+', '14.3', '<=14.2']
+
+        - name: Registration pass
+          ansible.builtin.include_role:
+            name: platform_freebsd
+            tasks_from: register
+
     - name: Assert contract facts
       ansible.builtin.assert:
         that:
@@ -11,3 +53,31 @@
           - pqc_surfaces is defined
           - "'policy' in (pqc_verify_results | default({}))"
         fail_msg: "platform contract facts missing"
+
+    - name: Assert registration is self-consistent
+      ansible.builtin.assert:
+        that:
+          - pqc_verify_results.policy.release_track == pqc_freebsd_track
+          - pqc_verify_results.policy.base_openssl == pqc_freebsd_base_openssl_ver
+        fail_msg: "policy registration does not match re-derived facts"
+
+    - name: Assert release track bucketed
+      ansible.builtin.assert:
+        that:
+          - pqc_freebsd_track in ['15', '14.4+', '14.3', '<=14.2', 'unsupported']
+        fail_msg: "unexpected release track {{ pqc_freebsd_track }}"
+
+    - name: Assert per-surface classifications present
+      ansible.builtin.assert:
+        that:
+          - pqc_platform_facts.tls.classification in ['pq-ready', 'hybrid', 'classical-only']
+          - pqc_platform_facts.ssh.classification in ['pq-ready', 'hybrid', 'classical-only']
+          - pqc_platform_facts.ipsec.classification in ['pq-ready', 'unmeasured']
+          - pqc_platform_facts.wireguard.classification in ['hybrid', 'unmeasured']
+        fail_msg: "surface classification missing: {{ pqc_platform_facts }}"
+
+    - name: Assert expected surfaces were normalized
+      ansible.builtin.assert:
+        that:
+          - (pqc_surfaces | map(attribute='surface') | list) | sort == ['ipsec', 'ssh', 'tls', 'wireguard']
+        fail_msg: "unexpected surfaces: {{ pqc_surfaces | map(attribute='surface') | list }}"

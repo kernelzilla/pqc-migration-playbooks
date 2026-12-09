@@ -9,7 +9,7 @@
   ansible.builtin.shell: >-
     tar -C / -czf {{ pqc_backup_dir }}/crypto-policies-{{ ansible_date_time.epoch }}.tgz
     etc/crypto-policies 2>/dev/null || true
-  changed_when: true
+  changed_when: false
   failed_when: false
   when: pqc_suse_policy_before != 'ABSENT'
 

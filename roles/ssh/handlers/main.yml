@@ -22,6 +22,18 @@
   listen: Reload sshd
   when: pqc_ssh_validate.rc | default(0) == 0
 
+# EnvironmentFile / service-argv changes (crypto-policies governed
+# hosts) need a full RESTART — a reload/HUP re-execs sshd with its
+# original argv, so -o options from $OPTIONS/$CRYPTO_POLICY never
+# change. Guarded on KillMode=process (RHEL stock) so established
+# sessions survive; other kill modes stage the file but warn instead.
+- name: Restart sshd (argv/env change — reload keeps stale -o args)
+  ansible.builtin.service:
+    name: "{{ 'ssh' if ansible_os_family == 'Debian' else 'sshd' }}"
+    state: restarted
+  listen: Restart sshd
+  when: pqc_ssh_killmode | default('process') == 'process'
+
 - name: Rollback sshd
   ansible.builtin.include_tasks: rollback.yml
   listen: Rollback sshd

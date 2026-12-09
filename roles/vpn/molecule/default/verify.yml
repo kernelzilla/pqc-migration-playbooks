@@ -1,8 +1,32 @@
 ---
+# Molecule verify runs as a separate ansible-playbook invocation —
+# converge-time set_facts (pqc_verify_results, pqc_vpn_capable,
+# pqc_vpn_findings) do NOT persist here. Re-run the role's read-only
+# detection + registration task files (probes + set_fact only, no
+# config writes) and assert the freshly-derived contract — this is a
+# second, independent verification pass (rule 6 — verify, don't assume).
 - name: Verify — vpn role results
   hosts: all
-  gather_facts: false
+  gather_facts: true
   tasks:
+    - name: Re-run vpn detection → registration (read-only probes)
+      block:
+        - name: Init verify-time state
+          ansible.builtin.set_fact:
+            pqc_vpn_findings: []
+            pqc_vpn_capable: {}
+            pqc_verify_results: {}
+
+        - name: Detection pass
+          ansible.builtin.include_role:
+            name: vpn
+            tasks_from: detect
+
+        - name: Registration pass
+          ansible.builtin.include_role:
+            name: vpn
+            tasks_from: register
+
     - name: Assert pqc_verify_results.vpn registered
       ansible.builtin.assert:
         that:
@@ -14,4 +38,27 @@
         that:
           - pqc_vpn_findings is defined
           - pqc_vpn_capable is defined
-        fail_msg: "vpn detection facts missing"
+          - pqc_vpn_findings | length == 7
+        fail_msg: >-
+          vpn detection facts missing — expected 7 probe findings,
+          got {{ pqc_vpn_findings | default('undef') }}
+
+    - name: Assert capability map covers every probed daemon
+      ansible.builtin.assert:
+        that:
+          - "pqc_verify_results.vpn.capability[item] is defined"
+        fail_msg: "vpn capability entry missing for {{ item }}"
+      loop:
+        - strongswan
+        - libreswan
+        - wireguard
+        - rosenpass
+        - openvpn
+        - racoon_present
+
+    - name: Assert findings carry a capability verdict per daemon
+      ansible.builtin.assert:
+        that:
+          - item.capable is defined
+        fail_msg: "finding for {{ item.daemon }} lacks a capability verdict"
+      loop: "{{ pqc_vpn_findings }}"

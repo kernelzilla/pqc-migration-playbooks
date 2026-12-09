@@ -1,8 +1,36 @@
 ---
+# Molecule verify runs as a separate ansible-playbook invocation —
+# converge-time facts (pqc_status, pqc_suse_variant, pqc_suse_track,
+# pqc_verify_results.policy) do NOT persist here. Re-run the role's
+# read-only path — detect → verify → register (probes and set_fact
+# only; apply/backup/strongswan are the write path and stay out of
+# the verifier). verify.yml re-probes effective state, so this is an
+# independent second check (rule 6 — verify, don't assume).
 - name: Verify — platform_suse results
   hosts: all
-  gather_facts: false
+  gather_facts: true
   tasks:
+    - name: Re-run detect → verify → register (read-only)
+      block:
+        - name: Init verify-time state
+          ansible.builtin.set_fact:
+            pqc_verify_results: {}
+
+        - name: Variant + track detection
+          ansible.builtin.include_role:
+            name: platform_suse
+            tasks_from: detect
+
+        - name: Negotiated-algorithm probes + classification
+          ansible.builtin.include_role:
+            name: platform_suse
+            tasks_from: verify
+
+        - name: Registration pass
+          ansible.builtin.include_role:
+            name: platform_suse
+            tasks_from: register
+
     - name: Assert platform contract facts
       ansible.builtin.assert:
         that:
@@ -11,6 +39,28 @@
           - pqc_suse_track is defined
           - "'policy' in (pqc_verify_results | default({}))"
         fail_msg: "platform contract facts missing"
+
+    - name: Assert registration is self-consistent
+      ansible.builtin.assert:
+        that:
+          - pqc_verify_results.policy.release_track == pqc_suse_track
+          - pqc_verify_results.policy.variant == pqc_suse_variant
+        fail_msg: "policy registration does not match re-derived facts"
+
+    - name: Assert variant + track bucketed
+      ansible.builtin.assert:
+        that:
+          - pqc_suse_variant in ['sles', 'leap', 'tumbleweed', 'transactional', 'unknown']
+          - pqc_suse_track in ['15sp6', '15sp7', '16.0', '16.1+', 'leap-15.6', 'leap-16.0', 'tumbleweed', 'unknown']
+        fail_msg: "unexpected variant/track {{ pqc_suse_variant }}/{{ pqc_suse_track }}"
+
+    - name: Assert per-surface classifications present (non-transactional)
+      ansible.builtin.assert:
+        that:
+          - pqc_platform_facts.tls.classification in ['pq-ready', 'hybrid', 'classical-only']
+          - pqc_platform_facts.ssh.classification in ['pq-ready', 'hybrid', 'classical-only']
+        fail_msg: "surface classification missing: {{ pqc_platform_facts }}"
+      when: pqc_suse_variant != 'transactional'
 
     - name: Leap-15.6 default path is partial
       ansible.builtin.assert:

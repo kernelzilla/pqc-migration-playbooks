@@ -1,4 +1,9 @@
 ---
+# Molecule verify runs as a separate ansible-playbook invocation —
+# the converge-time pqc_verify_results.contain counts do NOT persist
+# here. Assert the on-disk exception records directly instead: the
+# rendered JSON artifacts ARE the effective state the registration
+# claimed (rule 6 — verify, don't assume).
 - name: Verify — contain
   hosts: all
   become: true
@@ -19,12 +24,42 @@
         fail_msg: "missing exception record {{ item.stat.path }}"
       loop: "{{ pqc_st.results }}"
 
-    - name: Assert registered results
+    - name: Enumerate rendered JSON exception records
+      ansible.builtin.find:
+        paths: /var/lib/pqc-reports/containment/exceptions
+        patterns: "*.json"
+      register: pqc_mol_exc_json
+
+    - name: Validate each record against the exception-record contract
+      ansible.builtin.command: >-
+        python3 -c 'import json,sys; d=json.load(open(sys.argv[1]));
+        assert d["schema"] == "kernelzilla.pqc/exception-record/1";
+        assert d["classification"] in ("EXCEPTION", "CONDITIONAL-EXCEPTION", "VIOLATION");
+        assert d["path_forward"];
+        assert d["governing_dates"]["cnsa2_phaseout"] == "2030-12-31";
+        print(d["classification"])'
+        {{ item.path }}
+      loop: "{{ pqc_mol_exc_json.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: pqc_mol_exc_parsed
+      changed_when: false
+
+    - name: Assert record counts match the converge input
+      # Converge feeds 2 findings: isakmp (default EXCEPTION) +
+      # legacy-api (CONDITIONAL-EXCEPTION). Verify on disk what
+      # pqc_verify_results.contain.{exceptions,conditional_exceptions}
+      # claimed during converge.
       ansible.builtin.assert:
         that:
-          - pqc_verify_results.contain.exceptions | int == 2
-          - pqc_verify_results.contain.conditional_exceptions | int == 1
-        fail_msg: "containment counts wrong: {{ pqc_verify_results.contain }}"
+          - pqc_mol_exc_json.files | length == 2
+          - (pqc_mol_exc_parsed.results | selectattr('stdout', 'equalto', 'EXCEPTION') | list | length) == 1
+          - (pqc_mol_exc_parsed.results | selectattr('stdout', 'equalto', 'CONDITIONAL-EXCEPTION') | list | length) == 1
+        fail_msg: >-
+          containment counts wrong — records:
+          {{ pqc_mol_exc_json.files | map(attribute='path') | list }}
+          classifications:
+          {{ pqc_mol_exc_parsed.results | map(attribute='stdout') | list }}
 
     - name: Script installed
       ansible.builtin.stat:

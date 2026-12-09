@@ -17,6 +17,13 @@
       \ && echo no-include || echo include-capable"
     - "ssh -Q key-sig 2>/dev/null"
     - "ssh -Q HostKeyAlgorithms 2>/dev/null"
+    # crypto-policies governance probes (feature-first): unit argv/env
+    # files, the generated backend config, and the RUNNING daemon argv —
+    # `sshd -T` alone never shows -o options from $CRYPTO_POLICY.
+    - "systemctl show sshd.service -p ExecStart -p EnvironmentFiles -p KillMode 2>/dev/null || true"
+    - "systemctl show ssh.service -p ExecStart -p EnvironmentFiles -p KillMode 2>/dev/null || true"
+    - "cat /etc/crypto-policies/back-ends/opensshserver.config 2>/dev/null || true"
+    - "for f in /proc/[0-9]*/comm; do [ \"$(cat $f 2>/dev/null)\" = sshd ] && { tr '\\0' ' ' < ${f%comm}cmdline 2>/dev/null; echo; }; done | grep -m3 -E 'sshd' || true"
   register: pqc_ssh_probe
   changed_when: false
   check_mode: false
@@ -82,9 +89,61 @@
   check_mode: false
   failed_when: false
 
+- name: Parse crypto-policies governance (EL-family -o argv shadowing)
+  # On governed distros the unit launches `sshd -D $OPTIONS
+  # $CRYPTO_POLICY`; $CRYPTO_POLICY supplies -oKexAlgorithms=... which
+  # is processed BEFORE all config files (first-match-wins) and shadows
+  # every config-file pin — including our drop-in. Detect the unit's
+  # argv + env files, the generated backend config, and the env var
+  # that precedes $CRYPTO_POLICY (RHEL: $OPTIONS in /etc/sysconfig/sshd).
+  vars:
+    units: >-
+      {{ [pqc_ssh_probe.results[9].stdout | default(''),
+          pqc_ssh_probe.results[10].stdout | default('')] }}
+    governed_units: "{{ units | select('search', 'CRYPTO_POLICY') | list }}"
+    sshd_units: "{{ units | select('search', 'argv\\[\\]=.*sshd') | list }}"
+    unit: "{{ governed_units | first | default(sshd_units | first | default('')) }}"
+    backend: "{{ pqc_ssh_probe.results[11].stdout | default('') }}"
+    evars: "{{ unit | regex_findall('\\$\\{?([A-Za-z_][A-Za-z0-9_]*)\\}?') | unique | list }}"
+    envfiles: "{{ unit | regex_findall('(?m)^EnvironmentFiles=(\\S+)') | list }}"
+  ansible.builtin.set_fact:
+    pqc_ssh_cp_unit: "{{ unit }}"
+    pqc_ssh_cp_backend: "{{ backend }}"
+    pqc_ssh_cp_backend_path: >-
+      {{ (envfiles | select('search', 'crypto-policies') | last)
+         | default('/etc/crypto-policies/back-ends/opensshserver.config') }}
+    pqc_ssh_cp_optvar: >-
+      {{ evars[evars.index('CRYPTO_POLICY') - 1]
+         if ('CRYPTO_POLICY' in evars and evars.index('CRYPTO_POLICY') > 0)
+         else '' }}
+    pqc_ssh_cp_envfile: >-
+      {{ (envfiles | reject('search', 'crypto-policies') | last)
+         | default('/etc/sysconfig/sshd' if ansible_os_family == 'RedHat'
+                  else '/etc/sysconfig/ssh' if ansible_os_family == 'Suse'
+                  else '') }}
+    pqc_ssh_cp_policy_kex: >-
+      {{ (backend | regex_findall('-oKexAlgorithms=([^\'" \t]+)')
+         | first | default('')) | split(',') | select | list }}
+    pqc_ssh_killmode: >-
+      {{ unit | regex_findall('(?m)^KillMode=(\S+)') | first | default('', true) }}
+    pqc_ssh_crypto_governed: >-
+      {{ (unit is search('\$CRYPTO_POLICY'))
+         and (backend is search('-oKexAlgorithms=')) }}
+    pqc_ssh_cp_running_kex: >-
+      {{ (pqc_ssh_probe.results[12].stdout | default('')
+         | regex_findall('-oKexAlgorithms=(\S+)') | first | default('', true)) }}
+
+- name: Record crypto-policy shadowing finding
+  ansible.builtin.set_fact:
+    pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh', 'type': 'crypto_policy', 'governed': pqc_ssh_crypto_governed | bool, 'optvar': pqc_ssh_cp_optvar,
+      'envfile': pqc_ssh_cp_envfile, 'policy_kex': pqc_ssh_cp_policy_kex, 'running_arg_kex': pqc_ssh_cp_running_kex, 'shadows_config':
+      (pqc_ssh_crypto_governed | bool and (pqc_ssh_cp_policy_kex | first | default('')) not in ['mlkem768x25519-sha256', 'sntrup761x25519-sha512',
+      'sntrup761x25519-sha512@openssh.com', 'sntrup4591761x25519-sha512@tinyssh.org'])}] }}"
+
 - name: Record detection finding
   ansible.builtin.set_fact:
     pqc_ssh_findings: "{{ pqc_ssh_findings + [{'surface': 'ssh', 'type': 'tier', 'tier': pqc_ssh_tier, 'version': pqc_ssh_version, 'effective_kex': pqc_ssh_effective_kex,
       'session_connection': pqc_ssh_conn_env.stdout | default('')}] }}"
     pqc_ssh_capable: "{{ pqc_ssh_capable | combine({'mlkem': pqc_ssh_has_mlkem, 'sntrup761': pqc_ssh_has_sntrup, 'composite_sigs': pqc_ssh_version | default('0', true)
-      is version('10.6', '>='), 'warn_weak_crypto': pqc_ssh_version | default('0', true) is version('10.1', '>=')}) }}"
+      is version('10.6', '>='), 'warn_weak_crypto': pqc_ssh_version | default('0', true) is version('10.1', '>='), 'crypto_policy_governed':
+      pqc_ssh_crypto_governed | bool}) }}"

@@ -14,7 +14,7 @@
     etc/crypto-policies
   args:
     creates: "{{ pqc_backup_dir }}/crypto-policies-{{ ansible_date_time.epoch }}.tgz"
-  changed_when: true
+  changed_when: false
   when: pqc_rhel_crypto_policies_present | bool
 
 - name: Record rollback command

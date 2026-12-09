@@ -4,13 +4,3 @@
   gather_facts: true
   roles:
     - role: pki
-
-  post_tasks:
-    - name: Bootstrap CA via pqc-ca.sh when openssl >=3.5
-      ansible.builtin.command: >-
-        {{ playbook_dir }}/../../../../scripts/pqc-ca.sh init -d /tmp/molecule-pqc-ca -a mldsa65
-      register: pqc_ca_init
-      changed_when: true
-      failed_when: false
-      check_mode: false
-      when: pqc_pki_mldsa_ok | default(false) | bool

@@ -1,8 +1,43 @@
 ---
+# Molecule verify runs as a separate ansible-playbook invocation —
+# converge-time facts (pqc_status, pqc_platform_facts, pqc_surfaces,
+# pqc_verify_results.policy) do NOT persist here. Re-run the role's
+# read-only task files (detect → gnutls → verify → register: probes
+# and set_fact only — apply/backup are the write path and stay out of
+# the verifier), then assert the freshly-derived contract. The
+# verify.yml pass re-probes effective state (openssl list -tls-groups,
+# ssh -Q kex, sshd -T), so this is an independent second check
+# (rule 6 — verify, don't assume).
 - name: Verify — platform_debian results
   hosts: all
-  gather_facts: false
+  gather_facts: true
   tasks:
+    - name: Re-run detect → gnutls → verify → register (read-only)
+      block:
+        - name: Init verify-time state
+          ansible.builtin.set_fact:
+            pqc_verify_results: {}
+
+        - name: Detection pass
+          ansible.builtin.include_role:
+            name: platform_debian
+            tasks_from: detect
+
+        - name: GnuTLS honesty report
+          ansible.builtin.include_role:
+            name: platform_debian
+            tasks_from: gnutls
+
+        - name: Negotiated-algorithm probes + classification
+          ansible.builtin.include_role:
+            name: platform_debian
+            tasks_from: verify
+
+        - name: Registration pass
+          ansible.builtin.include_role:
+            name: platform_debian
+            tasks_from: register
+
     - name: Assert platform contract facts registered
       ansible.builtin.assert:
         that:
@@ -12,18 +47,45 @@
           - "'policy' in (pqc_verify_results | default({}))"
         fail_msg: "platform contract facts missing"
 
+    - name: Assert registration is self-consistent
+      ansible.builtin.assert:
+        that:
+          - pqc_verify_results.policy.release_track == pqc_debian_track
+          - pqc_verify_results.policy.openssl_version == pqc_deb_openssl_ver
+        fail_msg: "policy registration does not match re-derived facts"
+
     - name: Assert track bucketed
       ansible.builtin.assert:
         that:
           - pqc_debian_track in ['ubuntu-24.04', 'ubuntu-25.10', 'ubuntu-26.04', 'debian-12', 'debian-13', 'debian-14', 'untracked']
         fail_msg: "unexpected track {{ pqc_debian_track }}"
 
+    - name: Assert per-surface classifications present
+      ansible.builtin.assert:
+        that:
+          - pqc_platform_facts.tls.classification in ['pq-ready', 'hybrid', 'classical-only']
+          - pqc_platform_facts.ssh.classification in ['pq-ready', 'hybrid', 'classical-only']
+          - "'tls-gnutls' in (pqc_surfaces | map(attribute='surface') | list)"
+        fail_msg: "surface classification missing: {{ pqc_platform_facts }}"
+
     - name: bookworm backports assertion when enabled
       ansible.builtin.command: "dpkg-query -W -f='${Version}' openssh-server 2>/dev/null || true"
       register: sshd_ver
       changed_when: false
       failed_when: false
-      when: pqc_debian_bookworm_backports | default(false) | bool
+      when:
+        - pqc_debian_track == 'debian-12'
+        - pqc_debian_bookworm_backports | default(false) | bool
+
+    - name: bookworm openssh must come from backports when enabled
+      ansible.builtin.assert:
+        that:
+          - (sshd_ver.stdout | regex_search('\d+\.\d+') | default('0', true)) is version('9.8', '>=')
+        fail_msg: "openssh-server {{ sshd_ver.stdout }} < 9.8 — no mlkem768x25519 KEX"
+      when:
+        - pqc_debian_track == 'debian-12'
+        - pqc_debian_bookworm_backports | default(false) | bool
+        - sshd_ver.stdout | trim | length > 0
 
     - name: GnuTLS report exists
       ansible.builtin.assert:

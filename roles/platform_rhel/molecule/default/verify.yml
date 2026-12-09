@@ -1,8 +1,57 @@
 ---
+# Molecule verify runs as a separate ansible-playbook invocation —
+# converge-time facts (pqc_status, pqc_platform_facts, pqc_surfaces,
+# pqc_verify_results.policy, pqc_rhel_policy_after) do NOT persist
+# here. Re-run the role's read-only path — detect → policy-target
+# resolution → verify → register (probes and set_fact only; the
+# update-crypto-policies --set writes live in apply.yml and stay out
+# of the verifier). verify.yml re-probes effective state, so this is
+# an independent second check (rule 6 — verify, don't assume).
 - name: Verify — platform_rhel results
   hosts: all
-  gather_facts: false
+  gather_facts: true
   tasks:
+    - name: Re-run detect → policy-target → verify → register (read-only)
+      block:
+        - name: Init verify-time state
+          ansible.builtin.set_fact:
+            pqc_verify_results: {}
+
+        # Role defaults do not leak past include_role — load them for
+        # the play-level expressions below (same file, no duplication).
+        - name: Load role defaults
+          ansible.builtin.include_vars:
+            file: "{{ playbook_dir }}/../../defaults/main.yml"
+
+        - name: Detection pass
+          ansible.builtin.include_role:
+            name: platform_rhel
+            tasks_from: detect
+
+        # Same pure expressions as apply.yml — read-only recomputation
+        # of the target policy string the verifier compares against.
+        - name: Resolve target policy
+          ansible.builtin.set_fact:
+            pqc_rhel_policy_target: >-
+              {{ 'DEFAULT:TEST-PQ' if pqc_rhel_pure_allowed | bool
+                 else pqc_rhel_policy[pqc_rhel_release_track] | default('CONTAIN') }}
+
+        - name: Compose BASE:MOD target string
+          ansible.builtin.set_fact:
+            pqc_rhel_policy_target_full: >-
+              {{ pqc_rhel_policy_target +
+                 ((':' ~ pqc_rhel_subpolicies | join(':')) if pqc_rhel_subpolicies | length > 0 else '') }}
+
+        - name: Negotiated-algorithm probes + classification
+          ansible.builtin.include_role:
+            name: platform_rhel
+            tasks_from: verify
+
+        - name: Registration pass
+          ansible.builtin.include_role:
+            name: platform_rhel
+            tasks_from: register
+
     - name: Assert platform contract facts registered
       ansible.builtin.assert:
         that:
@@ -12,21 +61,32 @@
           - "'policy' in (pqc_verify_results | default({}))"
         fail_msg: "platform contract facts missing"
 
+    - name: Assert registration is self-consistent
+      ansible.builtin.assert:
+        that:
+          - pqc_verify_results.policy.release_track == pqc_rhel_release_track
+          - pqc_verify_results.policy.policy_before == (pqc_rhel_policy_before | trim)
+        fail_msg: "policy registration does not match re-derived facts"
+
     - name: Assert release track bucketed
       ansible.builtin.assert:
         that:
-          - pqc_rhel_release_track in ['9.0-9.6', '9.7', '9.8', '10.0', '10.1-10.2', '10.3+', 'unsupported']
+          - pqc_rhel_release_track in ['8.x', '9.0-9.6', '9.7', '9.8', '10.0', '10.1-10.2', '10.3+', 'unsupported']
         fail_msg: "unexpected release track {{ pqc_rhel_release_track }}"
 
-    - name: KEM algorithms on capable tracks
-      ansible.builtin.command: "openssl list -kem-algorithms 2>/dev/null | head -5 || true"
-      register: kem_probe
-      changed_when: false
-      failed_when: false
+    - name: Assert per-surface classifications present
+      ansible.builtin.assert:
+        that:
+          - pqc_platform_facts.tls.classification in ['pq-ready', 'hybrid', 'contained', 'classical-only']
+          - pqc_platform_facts.ssh.classification in ['pq-ready', 'hybrid', 'classical-only']
+          - pqc_platform_facts.ipsec.classification in ['pq-ready', 'contained', 'unmeasured']
+        fail_msg: "surface classification missing: {{ pqc_platform_facts }}"
 
     - name: Assert policy state consistent on capable tracks
       ansible.builtin.assert:
         that:
           - pqc_verify_results.policy.policy_after | default('') | length > 0
         fail_msg: "no post-change policy state recorded"
-      when: pqc_rhel_tls_pqc_capable | default(false) | bool
+      when:
+        - pqc_rhel_tls_pqc_capable | bool
+        - pqc_rhel_crypto_policies_present | bool

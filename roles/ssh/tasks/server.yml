@@ -324,3 +324,13 @@
         - (pqc_ssh_composite_sigs | bool and pqc_ssh_version | default('0', true) is version('10.6', '>=')) or pqc_ssh_capable.mlkem | bool
         - not (pqc_dry_run | bool)
       notify: Validate sshd config
+
+- name: Crypto-policies governed sshd — prepend managed KEX via service env
+  # On EL-family hosts sshd argv carries $CRYPTO_POLICY -o options that
+  # shadow ALL config files; the drop-in above stays (belt & suspenders
+  # for non-policy invocations), but negotiated KEX only changes here.
+  ansible.builtin.include_tasks: crypto-policy.yml
+  when:
+    - pqc_ssh_crypto_governed | default(false) | bool
+    - pqc_ssh_crypto_policy_manage | bool
+    - pqc_ssh_tier not in ['legacy', 'unknown']

@@ -63,6 +63,14 @@ pqc_ssh_warn_weak_crypto: true
 # Rollback trigger (documented in README): restore timestamped backups
 pqc_ssh_rollback: false
 
+# Crypto-policies governed sshd (RHEL-family: sshd -D $OPTIONS
+# $CRYPTO_POLICY shadows all config files via -o args). When governed,
+# the managed KEX list is prepended into $OPTIONS in the unit's admin
+# env file (/etc/sysconfig/sshd) — validated with sshd -T against the
+# live policy args, applied via restart (KillMode=process safe), and
+# reverted by the rollback path. Set false to leave service args alone.
+pqc_ssh_crypto_policy_manage: true
+
 # Audit user SSH/GPG keys for weak-256/deprecated types (findings-only,
 # never modifies keys) + stranding analysis vs sshd's effective
 # PubkeyAcceptedAlgorithms.

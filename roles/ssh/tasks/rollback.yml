@@ -16,22 +16,90 @@
     state: absent
   when: pqc_ssh_dropin_stat.stat.exists | default(false)
 
+# crypto-policies governed hosts: remove the managed -oKexAlgorithms
+# prepend block from the unit's env file (/etc/sysconfig/sshd on EL,
+# /etc/sysconfig/ssh on SUSE). No-op on non-governed hosts (stat first —
+# blockinfile fails on absent paths).
+- name: Stat candidate service env files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/sysconfig/sshd
+    - /etc/sysconfig/ssh
+  register: pqc_ssh_rb_envstats
+  changed_when: false
+
+- name: Remove crypto-policy KEX prepend from service env files
+  ansible.builtin.blockinfile:
+    path: "{{ item.item }}"
+    marker: "# {mark} ANSIBLE MANAGED pqc crypto-policy kex"
+    state: absent
+    backup: true
+  loop: "{{ pqc_ssh_rb_envstats.results | selectattr('stat.exists') | list }}"
+  register: pqc_ssh_rb_envfile
+
+# Governance + KillMode probe for the reload-vs-restart decision:
+# env-file changes only take effect via RESTART (reload re-execs with
+# the stale argv). Restarting is session-safe only when the unit's
+# KillMode is 'process' (stock RHEL sshd).
+- name: Probe unit governance + KillMode for rollback restart decision
+  ansible.builtin.command: "sh -c 'systemctl show sshd.service ssh.service -p ExecStart -p KillMode 2>/dev/null | grep -E \"argv|KillMode\" || true'"
+  register: pqc_ssh_rb_unit
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Compute rollback restart requirement
+  ansible.builtin.set_fact:
+    pqc_ssh_rb_restart_needed: >-
+      {{ ((pqc_ssh_rb_unit.stdout | default('')) is search('CRYPTO_POLICY'))
+         or (pqc_ssh_rb_envfile is changed | default(false)) }}
+    pqc_ssh_rb_restart_safe: >-
+      {{ (pqc_ssh_rb_unit.stdout | default('')) is search('KillMode=process') }}
+
 - name: Validate sshd config post-rollback
   ansible.builtin.command: "sh -c '(command -v sshd >/dev/null 2>&1 && sshd -t) || /usr/sbin/sshd -t'"
   register: pqc_ssh_rollback_validate
   changed_when: false
   failed_when: pqc_ssh_rollback_validate.rc != 0
 
+# Env-file removal changes sshd's argv — a reload/HUP re-execs with the
+# OLD argv, so a restart is required on governed hosts (or whenever the
+# prepend block was removed this run).
 - name: Reload sshd after rollback
   ansible.builtin.service:
     name: "{{ 'ssh' if ansible_os_family == 'Debian' else 'sshd' }}"
     state: reloaded
-  when: pqc_ssh_rollback_validate.rc == 0
+  when:
+    - pqc_ssh_rollback_validate.rc == 0
+    - not (pqc_ssh_rb_restart_needed | bool)
+
+- name: Restart sshd after rollback (env/argv reverted)
+  ansible.builtin.service:
+    name: "{{ 'ssh' if ansible_os_family == 'Debian' else 'sshd' }}"
+    state: restarted
+  when:
+    - pqc_ssh_rollback_validate.rc == 0
+    - pqc_ssh_rb_restart_needed | bool
+    - pqc_ssh_rb_restart_safe | bool
+
+- name: Warn when rollback restart is not session-safe
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: crypto-policy env files reverted, but the sshd unit's
+      KillMode is not 'process' — restarting would kill established SSH
+      sessions. Run `systemctl restart sshd` manually when safe; the
+      stale -o argv remains until then.
+  when:
+    - pqc_ssh_rollback_validate.rc == 0
+    - pqc_ssh_rb_restart_needed | bool
+    - not (pqc_ssh_rb_restart_safe | bool)
 
 - name: Print recovery instructions
   ansible.builtin.debug:
     msg: >-
-      Rollback applied: managed drop-in removed, sshd validated and
-      reloaded. If connectivity is still broken, restore per-file
-      timestamped backups (.bak files next to edited configs) and run
-      `sshd -t` before `systemctl reload sshd`.
+      Rollback applied: managed drop-in and crypto-policy env prepend
+      removed, sshd validated and reloaded/restarted. If connectivity is
+      still broken, restore per-file timestamped backups (.bak files
+      next to edited configs) and run `sshd -t` before
+      `systemctl restart sshd`.

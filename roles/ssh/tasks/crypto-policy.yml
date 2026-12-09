@@ -1,0 +1,163 @@
+---
+# Crypto-policies governed sshd (RHEL-family): the unit launches
+# `sshd -D $OPTIONS $CRYPTO_POLICY` where $CRYPTO_POLICY carries
+# generated `-oKexAlgorithms=...` etc. Command-line -o options are
+# processed BEFORE all config files and each keyword is
+# first-obtained-value-wins — so they shadow every sshd_config.d
+# drop-in (`sshd -T` reads config files only and still shows the
+# drop-in, which is why negotiated KEX stays classical even though the
+# host binary supports PQ KEX).
+#
+# Fix at the same layer the policy uses: prepend our -oKexAlgorithms
+# into the env var that precedes $CRYPTO_POLICY in ExecStart (RHEL:
+# $OPTIONS, defined in /etc/sysconfig/sshd — the documented opt-out /
+# customization file, loaded after the crypto-policy env file). Ours
+# is parsed first and wins; every other policy option (Ciphers, MACs,
+# HostKeyAlgorithms, CASignatureAlgorithms) still tracks
+# `update-crypto-policies` output live.
+#
+# Chosen over a .pmod/.mod subpolicy because crypto-policies'
+# key-exchange map on EL8 (20230731) cannot express sntrup at all, and
+# this one mechanism is uniform across governed releases without
+# regenerating (and try-restarting) every crypto back-end.
+
+- name: Compose governed KEX list — managed order + >=384-floor policy remainder
+  vars:
+    # CNSA-1.0 floor for the appended policy remainder (rule 9):
+    # P-256 and smaller, MODP below ~3072-bit (group14/gex/sha1), and
+    # GSS names are deliberately absent. The proposed list already
+    # carries the curve25519 session-preservation fallback.
+    pqc_ssh_cp_floor:
+      - curve25519-sha256
+      - curve25519-sha256@libssh.org
+      - ecdh-sha2-nistp384
+      - ecdh-sha2-nistp521
+      - diffie-hellman-group16-sha512
+      - diffie-hellman-group18-sha512
+  ansible.builtin.set_fact:
+    pqc_ssh_cp_kex_final: >-
+      {{ (pqc_ssh_proposed_kex
+          + (pqc_ssh_cp_policy_kex
+             | select('in', pqc_ssh_cp_floor)
+             | reject('in', pqc_ssh_proposed_kex)))
+         | select('in', pqc_ssh_supported_kex) | list }}
+
+- name: Validate the composed argv — sshd -T with our -o + live policy args
+  # Sources the real generated backend (as systemd's EnvironmentFile
+  # would), then dumps the effective config exactly as the daemon will
+  # see it. This is the pre-restart gate for the env-file write.
+  ansible.builtin.command: >-
+    sh -c '. {{ pqc_ssh_cp_backend_path | quote }} 2>/dev/null;
+    bin=$(command -v sshd 2>/dev/null || echo /usr/sbin/sshd);
+    $bin -T -oKexAlgorithms={{ pqc_ssh_cp_kex_final | join(',') }} $CRYPTO_POLICY
+    2>/dev/null | grep -i ^kexalgorithms'
+  register: pqc_ssh_cp_validate
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: pqc_ssh_cp_kex_final | length > 0
+
+- name: Gate fact — validation confirmed our KEX leads the effective list
+  ansible.builtin.set_fact:
+    pqc_ssh_cp_valid: >-
+      {{ (pqc_ssh_cp_validate.rc | default(1)) == 0
+         and ((pqc_ssh_cp_validate.stdout | default('')
+              | regex_replace('^kexalgorithms\s+', '')
+              | split(',') | first) == (pqc_ssh_cp_kex_final | first)) }}
+
+- name: Skip governed apply when argv validation failed
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: sshd argv validation for the crypto-policy prepend did
+      not confirm '{{ pqc_ssh_cp_kex_final | first | default('') }}' as
+      first KEX (rc={{ pqc_ssh_cp_validate.rc | default(-1) }},
+      out={{ pqc_ssh_cp_validate.stdout | default('') | truncate(200) }}).
+      Not touching {{ pqc_ssh_cp_envfile }} — negotiated KEX remains
+      policy-governed; existing session path untouched.
+  when:
+    - pqc_ssh_cp_kex_final | length == 0 or not (pqc_ssh_cp_valid | bool)
+
+- name: Extract existing {{ pqc_ssh_cp_optvar }} tokens to preserve them
+  ansible.builtin.slurp:
+    path: "{{ pqc_ssh_cp_envfile }}"
+  register: pqc_ssh_cp_envfile_raw
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when:
+    - pqc_ssh_cp_valid | bool
+    - pqc_ssh_cp_optvar | length > 0
+
+- name: Build preserved token list (drop any previous -oKexAlgorithms)
+  vars:
+    decoded: "{{ pqc_ssh_cp_envfile_raw.content | default('') | b64decode }}"
+    assign_re: >-
+      {{ '(?m)^\s*' ~ pqc_ssh_cp_optvar ~ '\s*=\s*(.+?)\s*$' }}
+    existing_opts: >-
+      {{ decoded | regex_findall(assign_re) | last | default('')
+         | trim | trim('"') | trim("'") }}
+  ansible.builtin.set_fact:
+    pqc_ssh_cp_preserved: >-
+      {{ existing_opts | split(' ') | select
+         | reject('search', '-o[Kk]ex[Aa]lgorithms') | list }}
+  when:
+    - pqc_ssh_cp_valid | bool
+    - pqc_ssh_cp_optvar | length > 0
+
+- name: Stage PQ KEX prepend in {{ pqc_ssh_cp_envfile }} ({{ pqc_ssh_cp_optvar }})
+  ansible.builtin.blockinfile:
+    path: "{{ pqc_ssh_cp_envfile }}"
+    create: true
+    mode: "0644"
+    backup: true
+    marker: "# {mark} ANSIBLE MANAGED pqc crypto-policy kex"
+    block: |
+      # Managed by kernelzilla.pqc — crypto-policies shadowing workaround.
+      # ExecStart runs `sshd -D ${{ pqc_ssh_cp_optvar }} $CRYPTO_POLICY`;
+      # -o options are first-match-wins, so this -oKexAlgorithms (parsed
+      # before $CRYPTO_POLICY's) sets the negotiated list while all other
+      # policy options still track update-crypto-policies output live.
+      # Rollback: remove this block — see role README / pqc_ssh_rollback.
+      {{ pqc_ssh_cp_optvar }}='-oKexAlgorithms={{ pqc_ssh_cp_kex_final | join(',') }}{{ ' ' + (pqc_ssh_cp_preserved | join(' ')) if (pqc_ssh_cp_preserved | default([]) | length) > 0 else '' }}'
+  register: pqc_ssh_cp_stage
+  when:
+    - pqc_ssh_cp_valid | bool
+    - pqc_ssh_cp_optvar | length > 0
+    - not (pqc_dry_run | bool)
+  notify: Restart sshd
+
+- name: Fallback — snapshot CRYPTO_POLICY override when no pre-var exists
+  ansible.builtin.blockinfile:
+    path: "{{ pqc_ssh_cp_envfile }}"
+    create: true
+    mode: "0644"
+    backup: true
+    marker: "# {mark} ANSIBLE MANAGED pqc crypto-policy kex"
+    block: |
+      # Managed by kernelzilla.pqc — crypto-policies shadowing workaround.
+      # This unit's ExecStart has no env var before $CRYPTO_POLICY, so the
+      # generated value is snapshot here with our -oKexAlgorithms prepended
+      # (first -o wins). NOTE: this freezes the policy's other options —
+      # re-run this role after any `update-crypto-policies --set`.
+      # Rollback: remove this block — see role README / pqc_ssh_rollback.
+      CRYPTO_POLICY='-oKexAlgorithms={{ pqc_ssh_cp_kex_final | join(',') }} {{ pqc_ssh_cp_backend | regex_findall('CRYPTO_POLICY=.(.+).[ \t]*$') | first | default('') }}'
+  register: pqc_ssh_cp_stage
+  when:
+    - pqc_ssh_cp_valid | bool
+    - pqc_ssh_cp_optvar | length == 0
+    - not (pqc_dry_run | bool)
+  notify: Restart sshd
+
+- name: Warn when sshd KillMode is not session-safe — restart deferred
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: {{ pqc_ssh_cp_envfile }} now carries the managed
+      -oKexAlgorithms, but the sshd unit's
+      KillMode={{ pqc_ssh_killmode | default('unknown') }} is not
+      'process' — a service restart would kill established SSH sessions.
+      The change is staged but NOT activated; run `systemctl restart
+      sshd` when sessions may be interrupted.
+  when:
+    - pqc_ssh_cp_stage is defined
+    - pqc_ssh_cp_stage is changed | default(false)
+    - pqc_ssh_killmode | default('') != 'process'
