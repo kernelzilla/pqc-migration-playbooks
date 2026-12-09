@@ -79,9 +79,23 @@ def _include_targets(tasks):
     return out
 
 
+def _reachable_includes(entry, seen=None):
+    """Transitively resolve include_tasks targets — a task file is
+    reachable if any already-reachable file includes it."""
+    seen = seen or set()
+    out = set()
+    for inc in _include_targets(_load(ROLE / "tasks" / entry)):
+        if inc in seen or not (ROLE / "tasks" / inc).exists():
+            continue
+        seen.add(inc)
+        out.add(inc)
+        out |= _reachable_includes(inc, seen)
+    return out
+
+
 MAIN = _load(ROLE / "tasks" / "main.yml")
 DEFAULTS = _load(ROLE / "defaults" / "main.yml")
-INCLUDES = _include_targets(MAIN)
+INCLUDES = _reachable_includes("main.yml")
 
 SSH_TASK_FILES = sorted(
     p.name for p in (ROLE / "tasks").glob("*.yml") if p.name != "main.yml")

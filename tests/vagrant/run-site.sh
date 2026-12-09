@@ -13,6 +13,7 @@ dir="machines/$m"
 # ansible.cfg lives at the repo root — without ANSIBLE_CONFIG it is not
 # read from this cwd, so roles_path/callback_plugins/callbacks_enabled
 # (incl. the HTML report) would silently not apply.
-export ANSIBLE_CONFIG="$(cd ../.. && pwd)/ansible.cfg"
+ANSIBLE_CONFIG="$(cd ../.. && pwd)/ansible.cfg"
+export ANSIBLE_CONFIG
 exec ../../.venv/bin/ansible-playbook -i inventory.ini \
     ../../playbooks/site.yml --limit "$m" "$@"
