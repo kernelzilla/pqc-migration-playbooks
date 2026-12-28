@@ -24,4 +24,4 @@ ansible-lint==26.11.1
 molecule==26.12.0; python_version >= "3.11"
 molecule-plugins[docker]==26.11.0; python_version >= "3.11"
 pytest==9.2.0
-pytest-testinfra==10.2.2
+pytest-testinfra==11.0.0
